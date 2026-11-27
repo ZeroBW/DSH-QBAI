@@ -1,0 +1,26 @@
+# Local runtime and migration data: never stage these files.
+/config.json
+/bili.config.json
+/privacy-rules.json
+/state/
+/roles/
+/audio/
+/.dsh/
+/.social-hub-*/
+/_quarantine/
+/_backups/
+/.installed-manifest.json
+/.installed-rev
+/updates-pending.json
+_snowluma-catalog.json
+node_modules/
+.venv/
+.env
+.env.*
+*.log
+*.bak
+*.bak-*
+__pycache__/
+*.pyc
+*.tgz
+*.zip
