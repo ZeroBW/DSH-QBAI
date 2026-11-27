@@ -7,8 +7,7 @@
 //        @deepseek-ai/dsh-agent-preset 行；~/.dsh/.agent-presets/ 目录已不再被读取）
 //   2. 在 DSH profile 的 cordis.patch.yml 中挂载四个 MCP server：
 //      mcp-snowluma / mcp-snowluma-host / mcp-web-search-safe / mcp-bili-actions
-//   3. 在 profile package.json 中只注册一个 bundle：surfcore
-//      （surfcore = QQ 设置 + B站养鱼 + 两个 chat preset，全部在一个 bundle 里）
+//   3. 注册本仓库的 Social Hub 和 B 站两个 bundle；不安装或启动旧插件。
 //
 // 用法：
 //   node scripts/setup-dsh.mjs [profile]
@@ -142,7 +141,30 @@ function restoreProfileFile(file, backup) {
 //          ① 把 surfcore bundle 注册进 profile（link: 依赖 + bundles + junction）；
 //          ② 从仓库权威源（dsh/agent-presets/<preset>/）重新生成 patch 文件。
 //        旧目录不再写入、也不删除（见 reportLegacyPresetDir）。
-const BUNDLE_NAMES = ['dsh-social-hub'];
+const BUNDLES = {
+  'dsh-social-hub': path.join(REPO_ROOT, 'plugins', 'surfcore'),
+  'dsh-social-hub-bili': path.join(REPO_ROOT, 'media', 'dsh-bili-scroll'),
+};
+const BUNDLE_NAMES = Object.keys(BUNDLES);
+const CONFLICTING_BUNDLES = ['surfcore', 'dsh-bili-scroll'];
+
+function checkBundleManifests() {
+  const file = path.join(DSH_HOME, 'profiles', PROFILE, 'package.json');
+  if (fs.existsSync(file)) {
+    const pkg = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
+    const conflict = CONFLICTING_BUNDLES.find((name) =>
+      Object.hasOwn(pkg.dependencies ?? {}, name) || pkg.dsh?.profile?.bundles?.includes(name));
+    if (conflict) fatal(`profile still registers ${conflict}; use a clean profile or the separate migration tool`);
+  }
+  for (const [name, dir] of Object.entries(BUNDLES)) {
+    const file = path.join(dir, 'package.json');
+    try {
+      if (JSON.parse(fs.readFileSync(file, 'utf8')).name !== name) fatal(`unexpected bundle name in ${file}`);
+    } catch (error) {
+      fatal(`cannot read bundle manifest ${file}: ${error.message}`);
+    }
+  }
+}
 const STALE_BUNDLES = ['qq-agent-presets'];
 
 /** 从仓库源重新生成 bundle 里的 patch 文件（人格正文/工具面改了就必须重跑）。 */
@@ -324,7 +346,7 @@ function ensureDirLink(linkPath, targetDir, label) {
  * （surfcore/qq-tool-restrict.mjs），缺了它 preset 会整条挂载失败。
  */
 function ensureBundle(name) {
-  const repoDir = path.join(REPO_ROOT, 'plugins', 'surfcore');
+  const repoDir = BUNDLES[name];
   const linkDir = ensureDirLink(path.join(DSH_HOME, 'plugins', name), repoDir, `bundle ${name} link`);
   ensureDirLink(path.join(DSH_HOME, 'profiles', PROFILE, 'node_modules', name), linkDir, `bundle ${name} node_modules link`);
   return linkDir;
@@ -442,12 +464,10 @@ function verifyProfileAfterInstall(file, expected) {
   if (!actual) return `安装后读不到 ${file}（JSON 损坏）`;
   const lostBundles = expected.bundles.filter((name) => !actual.bundles.includes(name));
   const lostDependencies = expected.dependencies.filter((name) => !actual.dependencies.includes(name));
-  const expectedSurfcore = BUNDLE_NAMES.every((name) => actual.bundles.includes(name));
-  if (lostBundles.length || lostDependencies.length || !expectedSurfcore) {
+  if (lostBundles.length || lostDependencies.length) {
     return [
       lostBundles.length ? `丢失 bundles：${lostBundles.join(', ')}` : '',
       lostDependencies.length ? `丢失 dependencies：${lostDependencies.join(', ')}` : '',
-      expectedSurfcore ? '' : 'surfcore 没有留在 profile.bundles',
     ].filter(Boolean).join('；');
   }
   return '';
@@ -461,6 +481,7 @@ function rollbackProfile(pkg, patch) {
 
 // Validate the existing YAML before changing any presets or configuration.
 const cordisPatch = prepareCordisPatch();
+checkBundleManifests();
 regeneratePresetPatches();
 const patch = patchCordis(cordisPatch);
 const links = {};

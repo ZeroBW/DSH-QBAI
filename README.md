@@ -10,9 +10,17 @@
 | B站视频和刷站 | 捆绑的 B站工具源码；现有 Python 环境、凭据、字幕和故事板可用性取决于本机与 B站 |
 | DSH 对话中的通用图片理解 | 原 Profile 中精确锁定的外部 Modlens；保留原模型/路由设置，不分发模型或凭据 |
 
-## 从现有安装迁移
+## 安装与隔离验证
 
 用 Node 22.13+。在此仓库安装独立依赖：`npm ci --ignore-scripts --legacy-peer-deps`，再运行 `node scripts/patch-snowluma-sdk.mjs`。后一个命令只给本仓库的 SDK 安装副本补齐 Node ESM 相对导入的扩展名。SnowLuma 程序和模型不随仓库分发。
+
+将已安装的 `dsh` 加入 PATH 后，运行 `node scripts/check-isolated-install.mjs`。它用临时 `DSH_HOME` 创建 Web 配置，运行安装器，核对宿主展开的条目并导入两个插件入口。它不会启动 DSH Web 服务、QQ 桥接或刷站，也不会读取现用配置、登录或记忆。
+
+给空白配置装插件时，先在目标 `DSH_HOME` 下运行 `dsh --profile web --dump-config` 初始化模板，再运行 `node scripts/setup-dsh.mjs web`。安装器注册本仓库的两个插件入口和四个 MCP，不修改 DSH 安装目录；发现旧 SurfCore 或旧 B 站插件时会拒绝混装。通用图片理解需要单独安装并配置对应版本的 Modlens（桌面 `3.27.5`、Web `3.25.2`），QQ 图片和视频帧工具则随本套件安装。
+
+## 从现有安装迁移（可选）
+
+只评估或上架插件时不需要迁移。本节会替换目标 Profile 的插件注册，并复制桥接数据；必须另行确认停机和切换。
 
 1. 先运行 `node scripts/social-hub-migrate.mjs --help`，再用 `plan` 检查实际 DSH 数据目录、旧桥接根目录和所有相关 Profile；预演不会启动或停用任何服务。
 2. 确认切换时间，退出 DSH，包括托盘进程；另确认旧 QQ 桥接已完全停止，并暂停任何另行启动的旧版刷站任务。不要让旧桥接与新桥接共写。同一个 SnowLuma 登录不必重建。

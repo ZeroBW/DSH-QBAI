@@ -506,6 +506,7 @@ function apply(plan) {
     check(readText(step.file) === step.before, `Profile changed during preparation: ${step.file}`);
   }
   for (const name of DATA) missing(path.join(plan.roots.qq, name));
+  event(backup, 'install-started');
   for (const name of plan.data) {
     fs.renameSync(path.join(stage, name), path.join(plan.roots.qq, name));
     event(backup, `installed-data ${name}`);

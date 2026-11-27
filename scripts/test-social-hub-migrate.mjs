@@ -134,7 +134,9 @@ test('dry-run stays read-only; apply and rollback preserve shared DSH and old ph
   assert.deepEqual(fs.readdirSync(qq).sort(), ['media', 'plugins', 'src']);
   const backup = f.apply();
   assert.match(path.basename(backup), /^\.social-hub-migration-/);
-  assert.match(read(path.join(backup, 'events.log')), /applied/);
+  const events = read(path.join(backup, 'events.log'));
+  assert.match(events, / prepared\n\S+ install-started\n\S+ installed-data /);
+  assert.match(events, / applied\n$/);
   assert.equal(real(path.join(home, 'plugins', nextId)), bundle);
   assert.equal(real(path.join(home, 'plugins', nextBili)), media);
   assert.equal(real(path.join(desktop.modules, nextBili)), media);

@@ -11,8 +11,8 @@ const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 // 夹具放系统临时目录，**不要**放仓库的 state/：harden-state-acl.mjs 会把 state/ 的
 // 继承 ACE 去掉（只留当前用户 / SYSTEM / Administrators），于是 DSH 沙箱的能力 SID
 // 不在 ACL 里，在沙箱内跑这个测试会直接 EPERM 建目录。
-const tmpHome = path.join(os.tmpdir(), 'qq-bridge-setup-test-home');
-fs.rmSync(tmpHome, { recursive: true, force: true });
+const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'social-hub-setup-test-'));
+process.once('exit', () => fs.rmSync(tmpHome, { recursive: true, force: true }));
 fs.mkdirSync(path.join(tmpHome, 'profiles', 'web'), { recursive: true });
 fs.mkdirSync(path.join(tmpHome, 'plugins'), { recursive: true });
 
@@ -48,12 +48,12 @@ fs.writeFileSync(path.join(tmpHome, 'profiles', 'web', 'package.json'), JSON.str
 
 // 用指向本仓库插件的 junction 冒充上一轮已安装的插件链接（与真实安装形态一致），
 // 这样脚本会走「已存在且指向本仓库 → 跳过」的正常分支。
-fs.symlinkSync(path.join(ROOT, 'plugins', 'surfcore'), path.join(tmpHome, 'plugins', 'surfcore'), 'junction');
+fs.symlinkSync(path.join(ROOT, 'plugins', 'surfcore'), path.join(tmpHome, 'plugins', 'dsh-social-hub'), 'junction');
 
 function runSetup(label) {
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'setup-dsh.mjs'), 'web'], {
     // 保留最小 PATH（进程启动需要），但把 dsh CLI 排除在外 → 跳过自动 pnpm 安装那一步
-    env: { ...process.env, DSH_HOME: tmpHome, PATH: path.dirname(process.execPath) },
+    env: { ...process.env, DSH_HOME: tmpHome, PATH: path.dirname(process.execPath), QQ_BRIDGE_SKIP_DSH_INSTALL: '1' },
     encoding: 'utf8',
     cwd: ROOT,
   });
@@ -63,8 +63,7 @@ function runSetup(label) {
   return r;
 }
 
-runSetup('第 1 次运行');
-runSetup('第 2 次运行');
+if (runSetup('第 1 次运行').status !== 0 || runSetup('第 2 次运行').status !== 0) process.exit(1);
 
 const finalPatch = fs.readFileSync(path.join(tmpHome, 'profiles', 'web', 'cordis.patch.yml'), 'utf8');
 
@@ -106,13 +105,15 @@ if (doc) {
   console.log(`   解析出的 MCP id: ${ids.join(', ')}`);
 }
 
-// 断言 5：profile package.json 含唯一 bundle（surfcore），且未破坏其他 bundle
+// 断言 5：两个 Social Hub bundle 各注册一次，且无关 bundle 保留。
 const pkg = JSON.parse(fs.readFileSync(path.join(tmpHome, 'profiles', 'web', 'package.json'), 'utf8'));
 const bundles = pkg.dsh.profile.bundles;
-const okBundle = bundles.includes('surfcore') && !bundles.includes('qq-agent-presets') && bundles.includes('dsh-approval-toast');
+const names = ['dsh-social-hub', 'dsh-social-hub-bili'];
+const okBundle = names.every((name) => bundles.filter((entry) => entry === name).length === 1)
+  && !bundles.includes('qq-agent-presets') && bundles.includes('dsh-approval-toast');
 console.log(`${okBundle ? '✅' : '❌'} profile bundles 正确: ${bundles.join(', ')}`);
 if (!okBundle) failed += 1;
-const depOk = String(pkg.dependencies['surfcore'] ?? '').startsWith('link:')
+const depOk = names.every((name) => String(pkg.dependencies[name] ?? '').startsWith('link:'))
   && pkg.dependencies['qq-agent-presets'] === undefined;
 console.log(`${depOk ? '✅' : '❌'} link: 依赖已登记（preset 子行的裸说明符靠它解析）`);
 if (!depOk) failed += 1;

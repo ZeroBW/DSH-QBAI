@@ -26,6 +26,9 @@ function fixture(name, patch = '') {
   fs.copyFileSync(path.join(root, 'scripts/build-agent-preset-patches.mjs'), path.join(repo, 'scripts/build-agent-preset-patches.mjs'));
   fs.cpSync(path.join(root, 'dsh'), path.join(repo, 'dsh'), { recursive: true });
   fs.cpSync(path.join(root, 'plugins'), path.join(repo, 'plugins'), { recursive: true });
+  const bili = 'media/dsh-bili-scroll/package.json';
+  fs.mkdirSync(path.dirname(path.join(repo, bili)), { recursive: true });
+  fs.copyFileSync(path.join(root, bili), path.join(repo, bili));
   fs.cpSync(parserRoot, path.join(repo, 'node_modules/js-yaml'), { recursive: true });
   fs.mkdirSync(path.join(home, 'profiles/web'), { recursive: true });
   const patchFile = path.join(home, 'profiles/web/cordis.patch.yml');
@@ -65,11 +68,26 @@ try {
     }
     const pkg = JSON.parse(fs.readFileSync(path.join(f.home, 'profiles/web/package.json')));
     assert.equal(pkg.dependencies.existing, '1.0.0');
-    assert.deepEqual(pkg.dsh.profile.bundles, ['existing', 'dsh-social-hub']);
+    assert.deepEqual(pkg.dsh.profile.bundles, ['existing', 'dsh-social-hub', 'dsh-social-hub-bili']);
+    assert.equal(fs.realpathSync(path.join(f.home, 'profiles/web/node_modules/dsh-social-hub-bili')),
+      fs.realpathSync(path.join(f.repo, 'media/dsh-bili-scroll')));
     assert.ok(
       fs.readdirSync(path.join(f.home, 'profiles/web')).some((name) => name.startsWith('package.json.bak-')),
       '写 profile package.json 前必须留备份',
     );
+  });
+
+  test('fresh install refuses profiles with the upstream Bili bundle without writing', () => {
+    const f = fixture('upstream', '[]\n');
+    const file = path.join(f.home, 'profiles/web/package.json');
+    const before = JSON.stringify({ dependencies: { 'dsh-bili-scroll': '2.5.3' } });
+    fs.writeFileSync(file, before);
+    const result = f.run();
+    assert.notEqual(result.status, 0);
+    assert.match(result.stderr, /still registers dsh-bili-scroll/);
+    assert.equal(fs.readFileSync(file, 'utf8'), before);
+    assert.equal(fs.readFileSync(f.patchFile, 'utf8'), '[]\n');
+    assert.equal(fs.existsSync(path.join(f.home, 'plugins')), false);
   });
 
   test('legacy root [] is repaired without altering literal strings', () => {
