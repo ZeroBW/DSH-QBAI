@@ -164,6 +164,11 @@ export function apply(ctx, config) {
     UV_PYTHON_INSTALL_DIR: join(stateDir, 'uv-python'),
     ...extra,
   })
+  const dutyEnv = (extra) => {
+    const env = uvEnv(extra)
+    for (const key of Object.keys(env)) if (key.toUpperCase() === 'DSH_TOOLS_MODE') delete env[key]
+    return env
+  }
 
   // ⭐ "就绪"必须检查依赖真的装上了，不能只看目录存不存在
   //    （2026-10-15：只看目录，害一位真实用户"显示就绪但其实装失败"白折腾 ✗）
@@ -550,7 +555,11 @@ function reportMeta() {
     return client.callRaw(toolName, args, opts)
   }
 
-  const hasCredential = () => existsSync(join(stateDir, 'bili_credential.json'))
+  const hasCredential = () => {
+    const credential = readJson(join(stateDir, 'bili_credential.json'), null)
+    return ['sessdata', 'bili_jct', 'buvid3'].every((key) =>
+      typeof credential?.[key] === 'string' && credential[key].trim().length > 0)
+  }
 
   /* ─────────────── 工具 ─────────────── */
 
@@ -800,7 +809,7 @@ function reportMeta() {
     description: '**立刻跑一轮**（不等窗口）：起一个 headless 会话，把 duty.md 交给它去刷、写报告。'
       + '适合"我现在就想看一份"的场合。',
     parameters: {},
-    async execute() { const r = runDuty('manual'); return { ok: true, ...r } },
+    async execute() { const r = runDuty('manual'); return { ...r, ok: r.started === true } },
   })
 
   tool({
@@ -1295,7 +1304,7 @@ function reportMeta() {
 
   // ⭐⭐ 2.0.5（issue #96 / PR #97 思路）：把「值班轮专用 profile」铺到 <DSH_HOME>/profiles/bili-duty/
   //    · 组成 = dsh-base + dsh-headless + 我们那层 cordis.patch.yml（关掉 fs / shell / web / subagent / skill…）
-  //    · 铺不上就明确退回 headless，并在日志里说清"这一轮不是最小权限"（失败要出声）
+  //    · 专用 profile 不可用时不启动值班或私信回复。
   let dutyProfileState = 'unknown'   // ok / missing / failed
   const dutyProfileDir = join(dirname(stateDir), 'profiles', 'bili-duty')
   const ensureDutyProfile = () => {
@@ -1314,8 +1323,7 @@ function reportMeta() {
         log('⚠️ 最小权限 profile 铺不上：' + why)
         log('   目标目录：' + dutyProfileDir)
         log('   常见原因：杀软或 OneDrive 正在占用、盘符长路径、目标被别的进程锁住')
-        log('   ⚠️ 这一轮只能用 headless（权限更大：能看到文件系统）—— 修好后重启 dsh 就回到最小权限')
-        startupNotes.push('⚠️ 最小权限 profile 没铺上，这一轮退回了 headless（权限更大）：' + why)
+        startupNotes.push('值班已暂停，请检查配置目录权限后重启 DSH：' + why)
         return false
     }
   }
@@ -1323,7 +1331,11 @@ function reportMeta() {
   const effectiveProfile = () => {
     const want = String(cfg.headlessProfile || '').trim()
     if (want && want !== 'headless' && want !== 'bili-duty') return want
-    return dutyProfileState === 'ok' ? 'bili-duty' : (want || 'headless')
+    return 'bili-duty'
+  }
+  const dutyProfileFailure = () => {
+    if (dutyProfileState === 'ok' && effectiveProfile() === 'bili-duty' && cfg.overlayMcp) return null
+    return { ok: false, code: 'BILI_DUTY_PROFILE_UNAVAILABLE', error: 'B 站值班配置或 MCP 挂载未就绪', hint: '选用 bili-duty 值班配置并启用 MCP 挂载，然后重试' }
   }
 
   /**
@@ -1398,7 +1410,7 @@ function reportMeta() {
   // ⭐ 2026-10-23 安全加固（审计点名）：**路径要按 YAML 单引号规则转义** ——
   //    以前直接把路径塞进单引号里，路径带单引号就会把 overlay 拼坏（甚至多出键）✗
   const yq = (v) => "'" + String(v).replace(/'/g, "''") + "'"
-    const yml = []
+    const yml = ['- id: tool-str-replace-editor', '  disabled: true', '']
     // ⭐⭐ 2026-10-18（用户 `Elec-Tron-lc` 递来完整报告，逐条核过）：
     //    DSH **0.2.1-rc.2** 的 `@deepseek-ai/dsh-headless` 自带 patch 把三个服务 `disabled: true` 了 ——
     //    `credentials` / `authorization` / `deepseek-account` ⇒ 那一轮既用不了账号模型、也读不到凭证库里的 key
@@ -1452,7 +1464,7 @@ function reportMeta() {
         '      config:',
         '        serverName: bili-duty',
         '        transport: stdio',
-        '        command: ' + yq(posix(cfg.pythonPath || 'python')),
+        '        command: ' + yq(posix(venvPython())),
         '        args:',
         '          - ' + yq(posix(script)),
         '        env:',
@@ -1710,7 +1722,11 @@ function reportMeta() {
         }
         dutyChild = null
       }
-    refreshCfg()          // ⭐ 设置页刚改过的值要立刻生效（config 是就地改的，快照会过期）
+    refreshCfg()
+    if (!venvReadyNow()) return { ok: false, started: false, why, code: 'BILI_DEPENDENCIES_MISSING', error: '刷 B 站的 Python 环境尚未就绪', hint: '打开刷 B 站设置，点击「装主依赖」，等待安装完成后重试' }
+    if (!hasCredential()) return { ok: false, started: false, why, code: 'BILI_LOGIN_REQUIRED', error: '刷 B 站尚未登录', hint: '打开刷 B 站设置，点击「扫码登录」' }
+    const profileFailure = dutyProfileFailure()
+    if (profileFailure) return { ...profileFailure, started: false, why }
     const dsh = resolveDsh()
     // ⭐ 找不到 dsh 就别硬跑：以前会退化成裸 `dsh` ⇒ spawn 失败、只留 exit 1 + 一串乱码 ✗
     if (dsh.missing) {
@@ -1722,8 +1738,11 @@ function reportMeta() {
     // ⭐ 跨宿主运行锁：拿到才跑（写不了锁时照常跑，函数内部已经 fail-open）
     if (!acquireRunLock(why)) return { started: false, why, busy: true, error: '另一个宿主正在跑这一轮' }
     const overlay = ensureOverlay()
-      const args = [...dsh.args, '--profile', effectiveProfile()]
-    if (overlay) args.push('--patch', overlay)
+    if (!overlay) {
+      releaseRunLock()
+      return { ok: false, started: false, why, code: 'BILI_DUTY_OVERLAY_WRITE_FAILED', error: '无法写入 B 站 MCP 配置', hint: '检查 bili-duty 数据目录的写权限后重试' }
+    }
+    const args = [...dsh.args, '--profile', effectiveProfile(), '--patch', overlay]
     roundNotes.length = 0
     args.push(promptFor(why))
     // ⭐ 这一轮的工作目录 = 使用者（或别的用户）的**工作区** —— 只有这样它的 `AGENTS.md` 才会自动加载。
@@ -1756,7 +1775,7 @@ function reportMeta() {
       //    中文 / emoji 打进管道会炸（用户反馈过 UnicodeDecodeError），一律按 UTF-8 来
       // ⭐ ELECTRON_RUN_AS_NODE：**桌面版（Electron）里 spawn 出去的 node 必须带这个**，
       //    否则它当成"再开一个 Electron 应用"、什么都不干就以 0 退出（issue #5：0.17 秒、code 0、什么都没做）
-      env: uvEnv({ BILI_DUTY_HOME: stateDir, BILI_DUTY_RUN_DAY: dayKey(), ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }),
+      env: dutyEnv({ BILI_DUTY_HOME: stateDir, BILI_DUTY_RUN_DAY: dayKey(), ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }),
     })
     // ⚠️ 2026-10-16 issue #1（用户 `miaoxingyunduo` 贴了崩溃日志）：`duty.log` 被别的进程占着时
     //    (`EBUSY`) `appendFileSync` 会抛异常 —— 而这里是 **stream 的 data 回调**，没人接
@@ -1829,7 +1848,7 @@ function reportMeta() {
       if (dutyChild === child) dutyClear()
       log(`刷B站起不来：${e?.message ?? e}`)
     })
-    return { started: true, why, profile: cfg.headlessProfile, cwd, log: logFile }
+    return { started: true, why, profile: effectiveProfile(), cwd, log: logFile }
    } catch (e) {
     if (!dutyChild) releaseRunLock()   // ⭐ 没起来就放锁（子进程已经起来的话，由它的 exit 放）
     log(`刷B站开跑失败（${why}）：${e?.stack ?? e}`)
@@ -1910,10 +1929,12 @@ function reportMeta() {
         }
         windowInFlight = key
         windowReportBefore = windowReportStamp()
-        bumpState({ count: roundsToday(now) + 1, lastRunAt: now.toISOString(), lastWhy: k })
         const started = runDuty(`window:${k}`)
-        // 没起来（上一轮没完 / 跨宿主锁 / 找不到 dsh）⇒ 别让它卡在"进行中"
-        if (!started?.started) windowInFlight = null
+        if (started?.started) bumpState({ count: roundsToday(now) + 1, lastRunAt: now.toISOString(), lastWhy: k })
+        else {
+          windowInFlight = null
+          if (started?.code) log(`值班未启动（${started.code}）：${started.error}。${started.hint}`)
+        }
         return
       }
     } catch (e) {
@@ -2034,11 +2055,13 @@ function reportMeta() {
   function runDmReply(fromUid, text) {
     try {
       refreshCfg()
+      const profileFailure = dutyProfileFailure()
+      if (profileFailure) return profileFailure
       const dsh = resolveDsh()
       if (dsh.missing) { log('私信回复没跑：找不到 dsh（' + dsh.hint + '）'); return { ok: false } }
       const overlay = ensureOverlay()
-      const base = [...dsh.args, '--profile', effectiveProfile()]
-      if (overlay) base.push('--patch', overlay)
+      if (!overlay) return { ok: false, error: '无法写入 B 站 MCP 配置' }
+      const base = [...dsh.args, '--profile', effectiveProfile(), '--patch', overlay]
       if (dmReplyRunning) { log('私信回复：上一条还在跑 ⇒ 这条等下一跳'); return { ok: false, busy: true } }
       dmReplyRunning = true
       const savedSid = readDmSession()
@@ -2047,7 +2070,7 @@ function reportMeta() {
       const startedAt = Date.now()
       const child = spawn(dsh.command, args, {
         cwd: stateDir, shell: dsh.shell, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'],
-        env: uvEnv({ BILI_DUTY_HOME: stateDir, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }),
+        env: dutyEnv({ BILI_DUTY_HOME: stateDir, ...(process.versions.electron ? { ELECTRON_RUN_AS_NODE: '1' } : {}) }),
       })
       const toText = (buf) => { try { const b = Buffer.isBuffer(buf) ? buf : Buffer.from(String(buf)); const u = b.toString('utf8'); return u.includes('\uFFFD') ? (() => { try { return new TextDecoder('gbk').decode(b) } catch { return u } })() : u } catch { return String(buf) } }
       const pick = (buf) => { try { appendFileSync(logFile, toText(buf), 'utf8') } catch { /* 丢日志也不能抛 */ } }
@@ -2987,8 +3010,9 @@ function reportMeta() {
     }
 
     if (req.method === 'POST' && path === '/api/bili-duty/run') {
-      if (cfg.dmMode !== 'off' && !(Number(cfg.dmUid) > 0)) await warmDmUid()
-      return sendJson(res, 200, { ok: true, ...runDuty('manual') })
+      if (venvReadyNow() && hasCredential() && !dutyProfileFailure() && cfg.dmMode !== 'off' && !(Number(cfg.dmUid) > 0)) await warmDmUid()
+      const result = runDuty('manual')
+      return sendJson(res, 200, { ...result, ok: result.started === true })
     }
 
     // 建 venv + 装依赖（**不等它**：几分钟的活，进度写 install.log）
@@ -3332,7 +3356,7 @@ function reportMeta() {
 
   ctx.effect(() => () => { try { mcp?.stop() } catch { /* 收摊 */ } }, 'bili-duty: 收 MCP 子进程')
   try { ensureDutyProfile() } catch { /* 上面已记日志 */ }
-  if (dutyProfileState === 'ok') log('值班轮用最小权限 profile：bili-duty（无文件系统 / 无命令 / 无联网）')
-  else log('⚠️ 最小权限 profile 不可用（' + dutyProfileState + '）⇒ 值班轮仍用 headless（这一轮能力偏大）')
+  if (dutyProfileState === 'ok') log('已找到 B 站专用值班配置：bili-duty')
+  else log('B 站专用值班配置不可用（' + dutyProfileState + '），值班已暂停')
   log(`已挂载（家=${stateDir}，python=${cfg.pythonPath}，峰谷=${cfg.peakValley ? '开' : '关'}）`)
 }

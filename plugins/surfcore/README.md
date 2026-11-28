@@ -334,6 +334,7 @@ compact 版，B站 每次醒来 / 评论区监听 / 私信 / 直播间都会带�
 
 ### B站 会话权限
 
+- 新建生物钟会话时，调度器优先使用可用的 DSH `standard` agent preset，其次用 DSH 配置的默认 preset；两者均不可用时，将选择交给 DSH，不随机选用其他角色的 preset。Agent preset 决定工具配置，与会话权限设置分开。
 - 她的 DSH 会话 `bili-whale-*` 的 cwd 是 `%USERPROFILE%`；在 **workspace-write** 下 DSH 准备沙箱需要 `WRITE_OWNER`，
   没有就会**一条命令都起不来**，定时醒来只能干等审批（2026-10-23 实测）。
 - 现在的做法：`bili.config.json` 的 `agent.sandbox` 默认 `danger-full-access`；调度器在**会话创建事件 / 每次 tick / ensureSession**

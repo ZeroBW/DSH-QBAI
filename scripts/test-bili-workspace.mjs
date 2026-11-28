@@ -2,7 +2,13 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import { BILI_WORKSPACE_TITLE, biliSessionCreateParams, biliWorkspacePath } from '../plugins/surfcore/lib/bili-workspace.js';
+import { BILI_WORKSPACE_TITLE, biliSessionCreateParams, biliWorkspacePath, selectBiliAgentPreset } from '../plugins/surfcore/lib/bili-workspace.js';
+
+assert.equal(selectBiliAgentPreset([{ id: 'standard' }, { id: 'custom' }], 'custom'), 'standard');
+assert.equal(selectBiliAgentPreset([{ id: 'minimal' }, { id: 'custom' }], 'custom'), 'custom');
+assert.equal(selectBiliAgentPreset([{ id: 'standard', broken: 'missing plugin' }, { id: 'custom' }], 'custom'), 'custom');
+assert.equal(selectBiliAgentPreset({ presets: [{ id: 'minimal' }, { id: 'custom', isDefault: true }] }), 'custom');
+assert.equal(selectBiliAgentPreset([{ id: 'qq-chat' }], 'missing'), '');
 
 const base = 'C:\\Users\\test\\.dsh';
 assert.equal(biliWorkspacePath(base), path.join(base, 'surfcore', 'state', 'bili-agents'));

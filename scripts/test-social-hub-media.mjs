@@ -111,6 +111,37 @@ test('a fresh Bili state receives the shipped helper and least-privilege duty pr
   assert.equal(fetch.mock.callCount(), 0)
 })
 
+test('Bili manual run reports missing dependencies and then missing login before spawning', async (t) => {
+  const root = scratch(t)
+  const plugin = await import(new URL('index.js', packageUrl))
+  const { fetch, route } = installHost(t, root, plugin)
+  const run = () => request(route, 'POST', '/api/bili-duty/run')
+  const missing = await run()
+  assert.equal(missing.status, 200)
+  assert.equal(missing.body.ok, false)
+  assert.equal(missing.body.started, false)
+  assert.equal(missing.body.code, 'BILI_DEPENDENCIES_MISSING')
+  assert.ok(missing.body.hint)
+
+  const venv = join(root, 'bili-duty', '.venv')
+  put(join(venv, process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python'), '')
+  for (const pkg of ['bilibili_api', 'mcp', 'qrcode']) put(join(venv, 'Lib', 'site-packages', pkg, '__init__.py'), '')
+  put(join(root, 'bili-duty', 'bili_credential.json'), '{"sessdata":"fixture-only"}')
+  const login = await run()
+  assert.equal(login.body.ok, false)
+  assert.equal(login.body.started, false)
+  assert.equal(login.body.code, 'BILI_LOGIN_REQUIRED')
+  assert.ok(login.body.hint)
+
+  put(join(root, 'bili-duty', 'bili_credential.json'), JSON.stringify({ sessdata: 'fixture', bili_jct: 'fixture', buvid3: 'fixture' }))
+  put(join(root, 'bili-duty', 'config.json'), JSON.stringify({ headlessProfile: 'legacy-duty' }))
+  const profile = await run()
+  assert.equal(profile.body.started, false)
+  assert.equal(profile.body.code, 'BILI_DUTY_PROFILE_UNAVAILABLE')
+  assert.ok(profile.body.hint)
+  assert.equal(fetch.mock.callCount(), 0)
+})
+
 test('Bili browser bundle keeps the settings section under the new module identity', () => {
   let loaded
   const window = {

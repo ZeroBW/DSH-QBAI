@@ -44,6 +44,8 @@
   disabled: true
 - id: tool-fs-search
   disabled: true
+- id: tool-str-replace-editor
+  disabled: true
 
 # ── 联网：B站 数据走 MCP，不需要它自己抓网页 ────────────────────────────────
 - id: tool-web

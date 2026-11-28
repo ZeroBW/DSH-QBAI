@@ -524,7 +524,7 @@ function WatchTab() {
           const r = await jpost('/run', {})
           // ⭐ 2026-10-23：宿主现在会挡"上一轮还在跑"，把它的原话显示出来，别一概说"没起来"
           if (r?.started) say('已经在后台跑一轮了，报告会写在 out/ 里', 'good')
-          else say(r?.error || '没起来，看 duty.log', 'warn')
+          else say([r?.error, r?.hint].filter(Boolean).join('。') || '没起来，看 duty.log', 'warn')
         } catch (e) { say(String(e?.message ?? e), 'warn') }
         finally { setBusy('') }
       }

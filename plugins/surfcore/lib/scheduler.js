@@ -45,7 +45,7 @@ import {
   readVectorIndex, renderVectorRecallBlock, resolveVectorMemoryPaths,
 } from '../../../src/vector-memory.js'
 import { interactEnabled } from '../tools/lib/interact.mjs'
-import { biliSessionCreateParams } from './bili-workspace.js'
+import { biliSessionCreateParams, selectBiliAgentPreset } from './bili-workspace.js'
 
 // 当前角色的 B站 行为目录（角色系统未启用时回退旧目录）。
 function platformDir() {
@@ -651,36 +651,18 @@ export function startScheduler(ctx, opts) {
     try { return ctx?.get?.(name) } catch { return undefined }
   }
 
-  /**
-   * 新会话走 workspaceId（DSH 里 workspaceId 与 cwd 互斥）。
-   * 只有旧版 DSH 完全没有 workspaceController 时，才退回专用 cwd。
-   * 老用户已经存在的未分组会话不强行迁移：DSH 没有公开 attach API，重建会丢上下文。
-   */
-  /**
-   * B站会话需要本地工具（bili.mjs/文件），优先 DSH 的 standard preset；
-   * 没有 standard 时退回 DSH 当前 default。都没有则不传 preset（旧版行为）。
-   */
+  /** B站会话需要本地工具（bili.mjs/文件），优先选择可用的 standard。 */
   async function resolveBiliAgentPreset() {
     const explicit = String(agentPreset ?? '').trim()
     if (explicit) return explicit
     const servicePresets = service('agentPresets')
-    if (!servicePresets) return ''
+    if (!servicePresets?.list) return ''
     try {
-      const rows = typeof servicePresets.list === 'function' ? await servicePresets.list() : null
-      const list = Array.isArray(rows) ? rows : (Array.isArray(rows?.presets) ? rows.presets : [])
-      const standard = list.find((item) => String(item?.id ?? '') === 'standard')
-      if (standard) return 'standard'
-      const marked = list.find((item) => item?.isDefault === true)
-      if (marked?.id) return String(marked.id)
-      if (list[0]?.id) return String(list[0].id)
+      return selectBiliAgentPreset(await servicePresets.list(), servicePresets.defaultId)
     } catch (error) {
       log(`[bili] 读取 DSH preset 清单失败：${String(error?.message ?? error)}`)
+      return ''
     }
-    try {
-      const id = String(servicePresets.defaultId ?? '').trim()
-      if (id) return id
-    } catch {}
-    return ''
   }
 
   async function ensureBiliWorkspace() {

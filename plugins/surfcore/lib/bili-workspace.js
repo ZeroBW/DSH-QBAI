@@ -2,6 +2,15 @@ import path from 'node:path';
 
 export const BILI_WORKSPACE_TITLE = 'B站生物钟';
 
+/** Choose the scheduler preset from either the host list or the remote roster. */
+export function selectBiliAgentPreset(rows, defaultId) {
+  const list = Array.isArray(rows) ? rows : (Array.isArray(rows?.presets) ? rows.presets : []);
+  const available = list.filter((item) => item?.id && !item.broken);
+  if (available.some((item) => item.id === 'standard')) return 'standard';
+  if (available.some((item) => item.id === defaultId)) return defaultId;
+  return available.find((item) => item.isDefault === true)?.id ?? '';
+}
+
 /** B站生物钟专用工作区：不再用用户主目录，缩小 cwd/文件工具的爆炸半径。 */
 export function biliWorkspacePath(dshHome) {
   return path.join(String(dshHome ?? ''), 'surfcore', 'state', 'bili-agents');
