@@ -26,9 +26,10 @@ function fixture(name, patch = '') {
   fs.copyFileSync(path.join(root, 'scripts/build-agent-preset-patches.mjs'), path.join(repo, 'scripts/build-agent-preset-patches.mjs'));
   fs.cpSync(path.join(root, 'dsh'), path.join(repo, 'dsh'), { recursive: true });
   fs.cpSync(path.join(root, 'plugins'), path.join(repo, 'plugins'), { recursive: true });
-  const bili = 'media/dsh-bili-scroll/package.json';
-  fs.mkdirSync(path.dirname(path.join(repo, bili)), { recursive: true });
-  fs.copyFileSync(path.join(root, bili), path.join(repo, bili));
+  for (const dir of ['media/dsh-bili-scroll', 'media/modlens-bundle']) {
+    fs.mkdirSync(path.join(repo, dir), { recursive: true });
+    fs.copyFileSync(path.join(root, dir, 'package.json'), path.join(repo, dir, 'package.json'));
+  }
   fs.cpSync(parserRoot, path.join(repo, 'node_modules/js-yaml'), { recursive: true });
   fs.mkdirSync(path.join(home, 'profiles/web'), { recursive: true });
   const patchFile = path.join(home, 'profiles/web/cordis.patch.yml');
@@ -68,9 +69,10 @@ try {
     }
     const pkg = JSON.parse(fs.readFileSync(path.join(f.home, 'profiles/web/package.json')));
     assert.equal(pkg.dependencies.existing, '1.0.0');
-    assert.deepEqual(pkg.dsh.profile.bundles, ['existing', 'dsh-social-hub', 'dsh-social-hub-bili']);
-    assert.equal(fs.realpathSync(path.join(f.home, 'profiles/web/node_modules/dsh-social-hub-bili')),
-      fs.realpathSync(path.join(f.repo, 'media/dsh-bili-scroll')));
+    assert.deepEqual(pkg.dsh.profile.bundles, ['existing', 'dsh-social-hub', 'dsh-social-hub-bili', 'dsh-social-hub-vision']);
+    for (const [name, dir] of [['dsh-social-hub-bili', 'media/dsh-bili-scroll'], ['dsh-social-hub-vision', 'media/modlens-bundle']]) {
+      assert.equal(fs.realpathSync(path.join(f.home, `profiles/web/node_modules/${name}`)), fs.realpathSync(path.join(f.repo, dir)));
+    }
     assert.ok(
       fs.readdirSync(path.join(f.home, 'profiles/web')).some((name) => name.startsWith('package.json.bak-')),
       '写 profile package.json 前必须留备份',

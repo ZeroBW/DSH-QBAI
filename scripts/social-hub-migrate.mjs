@@ -14,6 +14,10 @@ const NEXT = 'dsh-social-hub';
 const BILI_OLD = 'dsh-bili-scroll';
 const BILI_NEXT = 'dsh-social-hub-bili';
 const BILI_ROW = 'bili-scroll';
+const VISION_OLD = '@liustack/modlens';
+const VISION_NEXT = 'dsh-social-hub-vision';
+const VISION_ROW = 'modlens';
+const LEGACY_VISION_NAMES = new Set([VISION_OLD, `${VISION_OLD}/dsh`]);
 const DATA = ['config.json', 'state', 'roles', 'audio'];
 const MCP = new Map([
   ['mcp-snowluma', ['snowluma', 'mcp-snowluma-safe.js']],
@@ -36,11 +40,12 @@ const HELP = `Usage:
 --bundle-root must be <candidate>/plugins/surfcore; --qq-root must be <candidate>.
 Stop all DSH clients, the QQ bridge and the old updater before apply or rollback.
 Keep old launchers stopped after apply. The script cannot prove every client is stopped.
-Select every profile still registered with the old QQ bridge. Bili is migrated only
-in selected profiles already registered with dsh-bili-scroll. Existing Bili files
-and the legacy global surfcore link remain in place. Rollback archives candidate
-QQ data rather than merging it into the old bridge. If an interrupted process left
-a lock, confirm no migration CLI is running before removing only that lock.
+Select every profile still registered with the old QQ bridge. Each selected
+profile gets dsh-social-hub-vision, replacing its @liustack/modlens registration
+if present. Bili is migrated in selected profiles registered with dsh-bili-scroll.
+Existing Bili and Modlens files and the legacy global surfcore link remain in place.
+Rollback archives candidate QQ data. If an interrupted process left a lock,
+confirm no migration CLI is running before removing it.
 `;
 
 function check(ok, message) { if (!ok) throw new Error(message); }
@@ -108,10 +113,16 @@ export function patchDoc(text, p) {
 function patchRows(doc, p) {
   const entries = new Map([...MCP.keys()].map(id => [id, []]));
   const bili = [];
+  const visionOverrides = [];
+  const visionInserts = [];
   function visit(row, inserted, topLevel) {
     check(isMap(row), `Expected a Cordis patch row: ${p}`);
     if (MCP.has(row.id)) entries.get(row.id).push({ row, inserted });
     if (topLevel && row.id === BILI_ROW && Object.hasOwn(row, 'name')) bili.push(row);
+    if (topLevel && row.id === VISION_ROW) visionOverrides.push(row);
+    if (inserted && (row.id === VISION_ROW || LEGACY_VISION_NAMES.has(row.name) || row.name === VISION_NEXT)) {
+      visionInserts.push(row);
+    }
     for (const children of [row.insert, row.group ? row.config : undefined]) {
       if (children === undefined) continue;
       check(Array.isArray(children), `Expected Cordis insert/group array: ${p}`);
@@ -119,9 +130,9 @@ function patchRows(doc, p) {
     }
   }
   for (const row of doc) visit(row, false, true);
-  return { entries, bili };
+  return { entries, bili, visionOverrides, visionInserts };
 }
-function ownedPatch(parsed, p, bili) {
+function ownedPatch(parsed, p, bili, vision, addingVision = false) {
   const found = patchRows(parsed.doc, p);
   const rows = [];
   for (const [id, matches] of found.entries) {
@@ -131,6 +142,15 @@ function ownedPatch(parsed, p, bili) {
   if (bili) {
     check(found.bili.length <= 1, `Ambiguous ${BILI_ROW} name selector: ${p}`);
     rows.push(...found.bili);
+  }
+  if (vision) {
+    check(!addingVision || found.visionOverrides.length === 0,
+      `Profile has ${VISION_ROW} overrides without ${VISION_OLD}; resolve the overrides before migration: ${p}`);
+    check(found.visionInserts.length === 0 && found.visionOverrides.every(row => !row.insert && !row.group),
+      `Profile inserts a conflicting vision entry: ${p}`);
+    const named = found.visionOverrides.filter(row => row.name);
+    check(named.every(row => LEGACY_VISION_NAMES.has(row.name) || row.name === VISION_NEXT), `Conflicting ${VISION_ROW} name selector: ${p}`);
+    rows.push(...named);
   }
   return rows;
 }
@@ -285,7 +305,17 @@ function makePlan(opts) {
   verifyLegacyGlobal(roots);
   const globalNext = path.join(home, 'plugins', NEXT);
   missing(globalNext);
-  const links = [{ file: globalNext, before: null, after: bundle }];
+  const vision = directory(path.join(qq, 'media', 'modlens-bundle'));
+  const visionManifest = json(readText(path.join(vision, 'package.json')), vision);
+  check(visionManifest.name === VISION_NEXT && visionManifest.dsh?.bundle?.patch === './cordis.patch.yml',
+    `Expected vision bundle ${VISION_NEXT} with ./cordis.patch.yml: ${vision}`);
+  const visionPatch = path.join(vision, 'cordis.patch.yml');
+  const { visionInserts } = patchRows(patchDoc(readText(visionPatch), visionPatch).doc, visionPatch);
+  check(visionInserts.length === 1 && visionInserts[0].id === VISION_ROW && visionInserts[0].name === VISION_NEXT,
+    `Expected exactly one inserted ${VISION_ROW} entry named ${VISION_NEXT}: ${visionPatch}`);
+  const globalVision = path.join(home, 'plugins', VISION_NEXT);
+  missing(globalVision);
+  const links = [{ file: globalNext, before: null, after: bundle }, { file: globalVision, before: null, after: vision }];
   const profilePlans = [];
   let media;
   for (const name of profiles) {
@@ -322,8 +352,22 @@ function makePlan(opts) {
       links.push({ file: profileBili, before: null, after: globalBili });
       replaceBundle(pkg, BILI_OLD, BILI_NEXT, linkValue(globalBili), pkgPath);
     }
-    const rows = ownedPatch(parsed, patchPath, useBili);
+    const hadVision = membership(pkg, VISION_OLD, pkgPath);
+    check(!membership(pkg, VISION_NEXT, pkgPath), `Candidate vision already registered: ${pkgPath}`);
+    const profileVision = path.join(modules, VISION_NEXT);
+    missing(profileVision);
+    links.push({ file: profileVision, before: null, after: globalVision });
+    if (hadVision) replaceBundle(pkg, VISION_OLD, VISION_NEXT, linkValue(globalVision), pkgPath);
+    else {
+      pkg.dependencies[VISION_NEXT] = linkValue(globalVision);
+      bundles(pkg, pkgPath).push(VISION_NEXT);
+    }
+    const rows = ownedPatch(parsed, patchPath, useBili, true, !hadVision);
     const replacements = rows.map(row => {
+      if (row.id === VISION_ROW) {
+        check(hadVision && LEGACY_VISION_NAMES.has(row.name), `Conflicting ${VISION_ROW} name selector: ${patchPath}`);
+        return { ...row, name: VISION_NEXT };
+      }
       if (row.id === BILI_ROW) {
         check(row.name === BILI_OLD && !row.insert, `Conflicting ${BILI_ROW} selector: ${patchPath}`);
         return { ...row, name: BILI_NEXT };
@@ -340,7 +384,7 @@ function makePlan(opts) {
       for (const key of ['SURFCORE_ROOT', 'SURFCORE_QQBOT_ROOT', 'QQBILI_QQBOT_ROOT']) delete env[key];
       return { ...row, config: { ...cfg, args: [path.join(qq, 'src', script), ...cfg.args.slice(1)], env } };
     });
-    profilePlans.push({ name, useBili, files: [
+    profilePlans.push({ name, useBili, hadVision, files: [
       { file: pkgPath, type: 'package', before: oldPkg, after: profileJson(pkg, oldPkg) },
       { file: patchPath, type: 'patch', before: oldPatch, after: replaceYamlRows(parsed, rows, replacements, patchPath) },
     ] });
@@ -524,26 +568,38 @@ function apply(plan) {
   return { status: 'applied', backup };
 }
 
-function rollbackPackage(step, current, useBili) {
+function rollbackPackage(step, current, useBili, vision) {
   const doc = json(current, step.file);
   const before = json(step.before, step.file);
   const after = json(step.after, step.file);
-  for (const [old, next] of [[OLD, NEXT], ...(useBili ? [[BILI_OLD, BILI_NEXT]] : [])]) {
-    if (membership(doc, old, step.file) && !membership(doc, next, step.file)
-      && doc.dependencies[old] === before.dependencies[old]) continue;
-    check(!membership(doc, old, step.file) && membership(doc, next, step.file)
-      && doc.dependencies[next] === after.dependencies[next], `Conflicting profile bundle entry ${next}: ${step.file}`);
-    replaceBundle(doc, next, old, before.dependencies[old], step.file);
+  const changes = [[OLD, NEXT], ...(useBili ? [[BILI_OLD, BILI_NEXT]] : [])];
+  if (vision) changes.push([VISION_OLD, VISION_NEXT]);
+  for (const [old, next] of changes) {
+    const hadOld = membership(before, old, step.file);
+    const hasOld = membership(doc, old, step.file);
+    const hasNext = membership(doc, next, step.file);
+    if (hasOld === hadOld && !hasNext && doc.dependencies[old] === before.dependencies[old]) continue;
+    check(!hasOld && hasNext && doc.dependencies[next] === after.dependencies[next], `Conflicting profile bundle entry ${next}: ${step.file}`);
+    if (hadOld) replaceBundle(doc, next, old, before.dependencies[old], step.file);
+    else {
+      delete doc.dependencies[next];
+      const list = bundles(doc, step.file);
+      list.splice(list.indexOf(next), 1);
+    }
   }
   return profileJson(doc, current);
 }
-function rollbackPatch(step, current, useBili) {
+function migratedVision(step) {
+  return membership(json(step.after, step.file), VISION_NEXT, step.file)
+    && !membership(json(step.before, step.file), VISION_NEXT, step.file);
+}
+function rollbackPatch(step, current, useBili, vision) {
   const p = step.file;
-  const before = ownedPatch(patchDoc(step.before, p), p, useBili);
-  const after = ownedPatch(patchDoc(step.after, p), p, useBili);
+  const before = ownedPatch(patchDoc(step.before, p), p, useBili, vision);
+  const after = ownedPatch(patchDoc(step.after, p), p, useBili, vision);
   const parsed = patchDoc(current, p);
-  const rows = ownedPatch(parsed, p, useBili);
-  check(rows.length === after.length, `Conflicting Bili patch selector: ${p}`);
+  const rows = ownedPatch(parsed, p, useBili, vision);
+  check(rows.length === after.length, `Conflicting Bili or vision patch selector: ${p}`);
   const changes = [];
   for (const [i, row] of rows.entries()) {
     if (equal(row, before[i])) continue;
@@ -569,11 +625,14 @@ function rollback(backup, plan) {
     return true;
   }
   const work = [];
-  for (const profile of profiles) for (const step of profile.files) {
-    const current = readText(step.file);
-    const merged = step.type === 'package' ? rollbackPackage : rollbackPatch;
-    const target = current === step.before || current === step.after ? step.before : merged(step, current, profile.useBili);
-    work.push({ step, current, target, name: profile.name });
+  for (const profile of profiles) {
+    const vision = migratedVision(profile.files[0]);
+    for (const step of profile.files) {
+      const current = readText(step.file);
+      const merged = step.type === 'package' ? rollbackPackage : rollbackPatch;
+      const target = current === step.before || current === step.after ? step.before : merged(step, current, profile.useBili, vision);
+      work.push({ step, current, target, name: profile.name });
+    }
   }
   for (const name of DATA) {
     const live = path.join(roots.qq, name);
@@ -620,14 +679,14 @@ function readJournal(backup) {
   check(samePath(j.roots.qq, path.dirname(backup)) && samePath(j.roots.bundle, path.join(j.roots.qq, 'plugins', OLD))
     && /^\.social-hub-migration-[a-z\d]+$/i.test(path.basename(backup)), `Backup is not in its original candidate root: ${backup}`);
   check(j.data.every(name => DATA.includes(name) && typeof j.identities[name] === 'string'), `Invalid journal data paths: ${backup}`);
-  const paths = new Set([path.join(j.roots.home, 'plugins', NEXT), path.join(j.roots.home, 'plugins', BILI_NEXT)]);
+  const paths = new Set([NEXT, BILI_NEXT, VISION_NEXT].map(id => path.join(j.roots.home, 'plugins', id)));
   for (const entry of j.profiles) {
     validateName(entry.name);
     const base = path.join(j.roots.home, 'profiles', entry.name);
     const files = ['package.json', 'cordis.patch.yml'];
     check(Array.isArray(entry.files) && entry.files.length === 2 && entry.files.every((step, i) => step.file === path.join(base, files[i])
       && step.type === (i ? 'patch' : 'package') && typeof step.before === 'string' && typeof step.after === 'string'), `Invalid journal profile paths: ${backup}`);
-    for (const id of [OLD, NEXT, BILI_NEXT]) paths.add(path.join(base, 'node_modules', id));
+    for (const id of [OLD, NEXT, BILI_NEXT, VISION_NEXT]) paths.add(path.join(base, 'node_modules', id));
   }
   check(j.links.every(step => paths.has(step.file) && (step.before === null || typeof step.before === 'string')
     && (step.after === null || typeof step.after === 'string')), `Invalid journal junction paths: ${backup}`);
@@ -666,7 +725,9 @@ function main(argv) {
     return;
   }
   console.log(JSON.stringify({ status: 'plan', roots: plan.roots, data: plan.data,
-    profiles: plan.profiles.map(({ name, useBili }) => ({ name, migrateBili: useBili })), mcp: [...MCP.keys()] }, null, 2));
+    profiles: plan.profiles.map(({ name, useBili, hadVision }) => ({
+      name, migrateBili: useBili, vision: hadVision ? 'replace' : 'add',
+    })), mcp: [...MCP.keys()] }, null, 2));
 }
 
 // Importing the module does not read or write a DSH home.

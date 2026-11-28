@@ -108,7 +108,7 @@ if (doc) {
 // 断言 5：两个 Social Hub bundle 各注册一次，且无关 bundle 保留。
 const pkg = JSON.parse(fs.readFileSync(path.join(tmpHome, 'profiles', 'web', 'package.json'), 'utf8'));
 const bundles = pkg.dsh.profile.bundles;
-const names = ['dsh-social-hub', 'dsh-social-hub-bili'];
+const names = ['dsh-social-hub', 'dsh-social-hub-bili', 'dsh-social-hub-vision'];
 const okBundle = names.every((name) => bundles.filter((entry) => entry === name).length === 1)
   && !bundles.includes('qq-agent-presets') && bundles.includes('dsh-approval-toast');
 console.log(`${okBundle ? '✅' : '❌'} profile bundles 正确: ${bundles.join(', ')}`);

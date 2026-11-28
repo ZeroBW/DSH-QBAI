@@ -1,0 +1,31 @@
+{
+  "name": "dsh-social-hub-vision",
+  "version": "3.27.5",
+  "private": true,
+  "description": "Vision support for text-only models in DSH Social Hub",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.19"
+  },
+  "dependencies": {
+    "commander": "^13.1.0",
+    "undici": "^8.10.0"
+  },
+  "exports": {
+    ".": "./dsh/index.js",
+    "./dsh": "./dsh/index.js",
+    "./package.json": "./package.json",
+    "./client": "./dsh/client.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [],
+      "platform": "web",
+      "immediately": true
+    }
+  }
+}

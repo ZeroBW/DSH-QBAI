@@ -144,9 +144,10 @@ function restoreProfileFile(file, backup) {
 const BUNDLES = {
   'dsh-social-hub': path.join(REPO_ROOT, 'plugins', 'surfcore'),
   'dsh-social-hub-bili': path.join(REPO_ROOT, 'media', 'dsh-bili-scroll'),
+  'dsh-social-hub-vision': path.join(REPO_ROOT, 'media', 'modlens-bundle'),
 };
 const BUNDLE_NAMES = Object.keys(BUNDLES);
-const CONFLICTING_BUNDLES = ['surfcore', 'dsh-bili-scroll'];
+const CONFLICTING_BUNDLES = ['surfcore', 'dsh-bili-scroll', '@liustack/modlens'];
 
 function checkBundleManifests() {
   const file = path.join(DSH_HOME, 'profiles', PROFILE, 'package.json');

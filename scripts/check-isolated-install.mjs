@@ -1,4 +1,4 @@
-// Exercise the installed DSH CLI and both bundles without mounting a server or reading live data.
+// Exercise DSH CLI assembly and the bundled entry points in a temporary DSH home.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
@@ -32,6 +32,7 @@ try {
   const rows = yaml.load(dump(), { schema: yaml.DEFAULT_SCHEMA.extend(new yaml.Type('tag:yaml.org,2002:js', { kind: 'scalar' })) });
   for (const [id, name] of [
     ['dsh-social-hub', 'dsh-social-hub'], ['bili-scroll', 'dsh-social-hub-bili'],
+    ['modlens', 'dsh-social-hub-vision'],
     ...['snowluma', 'snowluma-host', 'web-search-safe', 'bili-actions'].map((id) => [`mcp-${id}`, '@deepseek-ai/dsh-mcp-client']),
   ]) {
     const matches = rows.filter((row) => row.id === id);
@@ -40,14 +41,16 @@ try {
     if (id.startsWith('mcp-')) assert.equal(matches[0].config.env.DSH_HOME, home);
   }
   assert.equal(rows.filter((row) => row.id === 'qq-mode').length, 1);
+  const legacy = ['surfcore', 'dsh-bili-scroll', '@liustack/modlens'];
+  assert.ok(rows.every((row) => !legacy.includes(row.name)));
   const profile = join(home, 'profiles', 'web');
   run(process.execPath, ['--input-type=module', '-e', `
-    for (const name of ['dsh-social-hub', 'dsh-social-hub-bili']) {
+    for (const name of ['dsh-social-hub', 'dsh-social-hub-bili', 'dsh-social-hub-vision']) {
       const entry = await import(name);
       if (typeof entry.apply !== 'function') throw new Error('Missing host entry: ' + name);
     }
   `], profile);
-  console.log('Isolated DSH install: both bundles, qq-mode and all four MCP entries resolved. No server was started.');
+  console.log('Isolated DSH install resolved three bundled entries, qq-mode and four MCP services.');
 } finally {
   rmSync(home, { recursive: true, force: true });
 }

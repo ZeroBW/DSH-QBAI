@@ -6,7 +6,7 @@
   "description": "DSH Social Hub runtime: QQ, voice, vision media and Bilibili.",
   "type": "module",
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.19.0"
   },
   "scripts": {
     "start": "node src/bridge.js",
@@ -73,7 +73,9 @@
     "@modelcontextprotocol/sdk": "^1.30.0",
     "@snowluma/mcp": "^1.14.20",
     "@snowluma/sdk": "^1.14.20",
+    "commander": "13.1.0",
     "js-yaml": "^4.3.2",
+    "undici": "8.13.0",
     "zod": "^4.4.3"
   }
 }

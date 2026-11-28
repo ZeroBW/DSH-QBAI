@@ -5,7 +5,10 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import test from 'node:test'
 import vm from 'node:vm'
-import { verifyModlensProfile } from '../media/modlens.mjs'
+import { execFile, execFileSync } from 'node:child_process'
+import { createServer } from 'node:http'
+import { promisify } from 'node:util'
+import * as vision from '../media/modlens-bundle/dsh/index.js'
 
 const packageUrl = new URL('../media/dsh-bili-scroll/', import.meta.url)
 const read = (file) => readFileSync(new URL(file, packageUrl), 'utf8')
@@ -20,8 +23,6 @@ function put(path, value) {
   mkdirSync(dirname(path), { recursive: true })
   writeFileSync(path, value)
 }
-
-const putJson = (path, value) => put(path, JSON.stringify(value))
 
 function installHost(t, home, plugin) {
   t.mock.method(globalThis, 'setInterval', () => ({ unref() {} }))
@@ -139,33 +140,39 @@ test('Bili browser bundle keeps the settings section under the new module identi
   assert.ok(registered.some(({ name, id }) => name === 'settings.section' && id === 'bili-scroll'))
 })
 
-test('modlens checks the resolved versions for enabled profiles, including nested dependencies', (t) => {
-  const root = scratch(t)
-  const name = '@liustack/modlens'
-  const profile = join(root, 'package.json')
-  const installed = join(root, 'node_modules', name)
-  const writeBundle = (version, bundles = [name]) => {
-    put(profile, '\uFEFF' + JSON.stringify({ dependencies: { [name]: version }, dsh: { profile: { bundles } } }))
-  }
-  const writePackage = (dir, name, version) => {
-    putJson(join(dir, 'package.json'), { name, version })
-    put(join(dir, 'index.js'), 'throw new Error("must not evaluate a dependency");\n')
-  }
-  writeBundle('3.27.5', [])
-  assert.equal(verifyModlensProfile(root, 'desktop'), false)
-  writeBundle('^3.27.5')
-  assert.throws(() => verifyModlensProfile(root, 'desktop'), /at exactly 3\.27\.5/)
-  writeBundle('3.27.5')
-  writePackage(installed, 'different-package', '3.27.5')
-  assert.throws(() => verifyModlensProfile(root, 'desktop'), /expected installed package @liustack\/modlens/)
-  writePackage(installed, name, '3.25.2')
-  assert.throws(() => verifyModlensProfile(root, 'desktop'), /expected @liustack\/modlens@3\.27\.5/)
-  writePackage(installed, name, '3.27.5')
-  writePackage(join(root, 'node_modules/commander'), 'commander', '13.1.0')
-  writePackage(join(root, 'node_modules/undici'), 'undici', '8.10.0')
-  writePackage(join(installed, 'node_modules/undici'), 'undici', '8.13.0')
-  assert.equal(verifyModlensProfile(root, 'desktop'), true)
-  writePackage(join(installed, 'node_modules/undici'), 'undici', '8.10.0')
-  assert.throws(() => verifyModlensProfile(root, 'desktop'), /expected undici@8\.13\.0, found 8\.10\.0/)
-  assert.throws(() => verifyModlensProfile(root, 'unknown'), /No .* pin/)
+test('bundled vision mounts the existing image tool and runs the local CLI', async () => {
+  const tools = []
+  vision.apply({ tools: { register: (tool) => tools.push(tool) } }, { visionProvider: false })
+  assert.deepEqual(tools.map(({ name }) => name), ['modlens_read_image'])
+  await assert.rejects(tools[0].execute({ path: '' }, {}), /non-empty string/)
+  const cli = fileURLToPath(new URL('../media/modlens-bundle/dist/main.js', import.meta.url))
+  assert.equal(execFileSync(process.execPath, [cli, '--version'], { encoding: 'utf8' }).trim(), '3.27.5')
+})
+
+test('bundled vision reads an image through a loopback-only provider with a fresh home', async (t) => {
+  const home = scratch(t)
+  const image = join(home, 'pixel.png')
+  put(image, Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+VnL0AAAAASUVORK5CYII=', 'base64'))
+  const evidence = { summary: 'Test pixel', ocr: { full_text: '', lines: [] }, layout: { regions: [] }, semantics: { scene: 'pixel', entities: [] }, visual: {}, uncertainty: [] }
+  const requests = []
+  const server = createServer(async (req, res) => {
+    const chunks = []
+    for await (const chunk of req) chunks.push(chunk)
+    requests.push({ route: req.url, request: JSON.parse(Buffer.concat(chunks).toString()) })
+    res.setHeader('content-type', 'application/json')
+    res.end(JSON.stringify({ choices: [{ message: { content: JSON.stringify(evidence) }, finish_reason: 'stop' }] }))
+  })
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve) })
+  t.after(() => new Promise((resolve) => server.close(resolve)))
+  put(join(home, '.modlens', 'config.json'), JSON.stringify({ provider: 'openai', providers: { openai: {
+    baseUrl: `http://127.0.0.1:${server.address().port}/v1`, apiKey: 'fixture-only', model: 'test-vision', proxy: '',
+  } } }))
+  const cli = fileURLToPath(new URL('../media/modlens-bundle/dist/main.js', import.meta.url))
+  const { stdout } = await promisify(execFile)(process.execPath, [cli, '-i', image, '-p', 'openai', '--timeout', '5000'], {
+    env: { ...process.env, HOME: home, USERPROFILE: home, MODLENS_MODEL: '' }, encoding: 'utf8', timeout: 10000,
+  })
+  assert.equal(JSON.parse(stdout).result.summary, evidence.summary)
+  assert.equal(requests.length, 1)
+  assert.equal(requests[0].route, '/v1/chat/completions')
+  assert.match(requests[0].request.messages[0].content[0].image_url.url, /^data:image\/png;base64,/)
 })

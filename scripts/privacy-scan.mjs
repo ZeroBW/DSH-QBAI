@@ -261,6 +261,9 @@ for (const rel of files) {
       const value = m[0];
       if (m.index === re.lastIndex) re.lastIndex += 1; // 空匹配保护
       if (isNoise(value, rule)) continue;
+      // The bundled vision provider maps these literal names to process.env.
+      if ((normalized === 'media/modlens-bundle/dsh/index.js' || normalized === 'media/modlens-bundle/dist/main.js')
+        && /^apiKey: (["'])(?:GEMINI_API_KEY|OPENAI_API_KEY|ANTHROPIC_API_KEY)\1$/.test(value)) continue;
       hits += 1;
       const line = text.slice(0, m.index).split('\n').length;
       findings.push({ kind: 'content', rule: rule.name, file: normalized, line, masked: mask(value) });
