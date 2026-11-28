@@ -1759,7 +1759,7 @@ F("toolsPath", "bili.mjs 路径", "留空 = 用合体插件自带的 tools/", "t
             h(Btn, { kind: "qbw-btn2", onClick: onClose }, "关闭"))));
     }
 
-    function OverviewTab({ overview, reload, busy, setBusy, toast, unified, setUnified, goTab }) {
+    function OverviewTab({ overview, reload, refreshOverview, busy, setBusy, toast, unified, setUnified, goTab }) {
       const bridge = overview?.bridge ?? {};
       const bili = overview?.bili ?? {};
       const memory = overview?.memory ?? {};
@@ -1777,6 +1777,7 @@ F("toolsPath", "bili.mjs 路径", "留空 = 用合体插件自带的 tools/", "t
       const [voiceBranch, setVoiceBranch] = useState("voice-local");
       const [vectorPack, setVectorPack] = useState("");
       const [snowAccountOpen, setSnowAccountOpen] = useState(false);
+      const [biliAccountOpen, setBiliAccountOpen] = useState(false);
       const [snowAccountData, setSnowAccountData] = useState(null);
       const [snowAccountErr, setSnowAccountErr] = useState(null);
       const [snowAccountBusy, setSnowAccountBusy] = useState("");
@@ -1984,6 +1985,11 @@ F("toolsPath", "bili.mjs 路径", "留空 = 用合体插件自带的 tools/", "t
       };
       const limitEvents = (gateData?.events ?? []).filter((ev) => ev.gate === "limit" || ev.gate === "timeout" || ev.evidence?.setting);
       return h("div", null,
+        biliAccountOpen ? h(BiliQrModal, {
+          target: "fish",
+          onClose: () => setBiliAccountOpen(false),
+          onConfirmed: refreshOverview,
+        }) : null,
         snowAccountOpen ? (() => {
           const rows = Array.isArray(snowAccountData?.processes) ? snowAccountData.processes : [];
           const accounts = Array.isArray(snowAccountData?.accounts) ? snowAccountData.accounts : [];
@@ -2155,6 +2161,7 @@ F("toolsPath", "bili.mjs 路径", "留空 = 用合体插件自带的 tools/", "t
               h(Btn, { onClick: () => runLaunch("start"), disabled: !!busy }, busy === "launch-start" ? "启动中…" : "一键启动 SurfCore"),
               h(Btn, { kind: "qbw-btn2", onClick: () => runLaunch("stop"), disabled: !!busy }, busy === "launch-stop" ? "停止中…" : "一键停止（全部）"),
               h(Btn, { kind: "qbw-btn2", onClick: openSnowAccounts, disabled: !!busy }, "加载 QQ 账号"),
+              h(Btn, { kind: "qbw-btn2", onClick: () => setBiliAccountOpen(true), disabled: !!busy || snowAccountOpen, title: "扫码绑定生物钟使用的 B 站账号；刷 B 站值班账号在独立面板登录" }, "加载 B 站账号"),
               h(Btn, { kind: "qbw-btn3", onClick: () => goTab?.("qq"), disabled: !!busy }, "去 QQ 页改启动开关"),
               h(Btn, { kind: "qbw-btn3", onClick: () => goTab?.("bili"), disabled: !!busy }, "去 B站 页改启动开关")),
             [["qq", "QQ"], ["bili", "B站"], ["pet", "桌宠"], ["voice", "语音"], ["vector", "向量记忆"]].map(([id, label]) =>
@@ -7758,7 +7765,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       const biliStart = platformStart.bili !== false;
       const active = (id) => tab === id;
       const renderTab = () => {
-        if (tab === "overview") return h(OverviewTab, { overview, reload, busy, setBusy, toast: notify, unified, setUnified: setUnifiedPath, goTab: setTab });
+        if (tab === "overview") return h(OverviewTab, { overview, reload, refreshOverview: loadOverview, busy, setBusy, toast: notify, unified, setUnified: setUnifiedPath, goTab: setTab });
         if (tab === "characters") return h(CharactersTab, { overview, busy, setBusy, toast: notify, reload, goTab: setTab, unified, setUnified: setUnifiedPath });
         if (tab === "purpose") return h(PurposeTab, { qq, setQq: setQqPath, unified, setUnified: setUnifiedPath, overview, busy, setBusy, toast: notify, reload, goTab: setTab });
         if (tab === "qq") return h(QQTab, { cfg: qq, set: setQqPath, admin: unified?.admin ?? {}, setAdmin, unified, setUnified: setUnifiedPath, overview, busy, setBusy, toast: notify, reload, goTab: setTab, onSave: save, onAdminDiscardContext: setAdminDiscardContext, dirty });

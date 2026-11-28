@@ -18,6 +18,8 @@ try {
   const qq = { qq: {}, bili: {}, unified: { platforms: { start: { qq: false } } }, stamps: { qq: 'initial' } }
   const bili = { keywords: ['original'] }
   const vision = { provider: 'openai', engines: { openai: { baseUrl: 'https://example.invalid/v1', model: 'original' } }, reuse: {} }
+  let qrAttempt = 0
+  let biliBound = false
   let releaseVision
   let visionFailure = true
   page.on('pageerror', (error) => errors.push(String(error)))
@@ -30,6 +32,12 @@ try {
     let data = { ok: true }
     let status = 200
     if (path === '/dsh-surfcore/api/config') data = qq
+    if (path === '/dsh-surfcore/api/overview') data = { bili: { available: biliBound } }
+    if (path === '/dsh-surfcore/api/bili/qr/poll') {
+      assert.equal(url.searchParams.get('id'), 'fixture-qr')
+      biliBound = true
+      data = { status: 'confirmed', account: { name: 'Fixture Account', mid: '123' } }
+    }
     if (path === '/api/bili-duty/status') data = { ok: true, config: bili }
     if (path === '/modlens/config') data = vision
     if (req.method() === 'POST') {
@@ -42,6 +50,14 @@ try {
       else if (path === '/api/bili-duty/config') {
         Object.assign(bili, payload)
         data = { ok: true, config: bili }
+      } else if (path === '/dsh-surfcore/api/bili/qr/start') {
+        assert.deepEqual(payload, { target: 'fish', allowSameAsOwner: false })
+        if (++qrAttempt === 1) {
+          status = 502
+          data = { error: 'fixture QR generation failed' }
+        } else {
+          data = { id: 'fixture-qr', image: 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7' }
+        }
       } else if (path === '/modlens/config') {
         if (visionFailure) {
           await new Promise((done) => { releaseVision = done })
@@ -126,6 +142,18 @@ try {
   assert.equal(writes.at(-1).payload.unified.platforms.start.qq, true)
   assert.equal(writes.at(-1).payload.restartBridge, false)
   assert.deepEqual(writes.at(-1).payload.baseStamp, { qq: 'initial' })
+
+  await dialog.getByRole('button', { name: '概览', exact: true }).click()
+  const startCard = dialog.locator('.qbw-card').filter({ has: page.getByRole('heading', { name: '启动', exact: true }) })
+  await startCard.getByRole('button', { name: '加载 QQ 账号', exact: true }).waitFor()
+  await startCard.getByRole('button', { name: '加载 B 站账号', exact: true }).click()
+  await dialog.getByText(/fixture QR generation failed/).waitFor()
+  await dialog.getByRole('button', { name: '重新生成', exact: true }).click()
+  await dialog.getByRole('img', { name: 'B站登录二维码' }).waitFor()
+  await dialog.getByText(/Fixture Account/).waitFor()
+  await dialog.getByText('记忆已生成', { exact: true }).waitFor()
+  assert.deepEqual(writes.slice(-2).map(({ path }) => path), Array(2).fill('/dsh-surfcore/api/bili/qr/start'))
+  await dialog.getByRole('button', { name: '完成', exact: true }).click()
 
   await dialog.getByRole('button', { name: '刷 B 站', exact: true }).click()
   await dialog.getByRole('button', { name: '偏好', exact: true }).click()
