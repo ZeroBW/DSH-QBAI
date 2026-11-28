@@ -18,6 +18,12 @@ DSH Social Hub 一次安装提供 QQ 桥接、语音、图片和视频帧读取�
 
 给空白配置装插件时，先在目标 `DSH_HOME` 下运行 `dsh --profile web --dump-config` 初始化模板，再运行 `node scripts/setup-dsh.mjs web`。这一次安装注册本仓库内的 QQ、B 站、视觉模块和四个 MCP，不修改 DSH 安装目录。若目标配置仍注册同功能的旧插件，安装器会拒绝混装；需要接续旧配置时请走下方的迁移流程。安装后可在视觉设置中选择模型，或运行 `node media/modlens-bundle/dist/main.js doctor` 检查视觉 provider。
 
+## 从侧边栏修改参数
+
+在 DSH 侧边栏底部点击「Social Hub 设置」（折叠时是齿轮图标），可直接编辑 QQ、语音、记忆、刷 B 站和图片理解。这里与原设置页使用同一套表单和配置：「仅保存（不重启）」只写 QQ 配置；「保存并生效」还会重启 QQ 桥接。刷站的文本偏好和图片理解的模型参数需要点击各自的保存按钮。关闭窗口或切换模块时，尚未保存的配置草稿会提示确认；模块未加载时会显示提示。旧版 DSH 若没有侧边栏入口，可继续从原设置页进入。
+
+开发者可运行 `node scripts/test-social-hub-sidebar.mjs` 做浏览器回归。将 `SOCIAL_HUB_BROWSER_DEPS` 指向装有 Playwright、React 18 和 React DOM 18 的测试目录；可用 `SOCIAL_HUB_CHROMIUM` 指定现有 Chromium 可执行文件。测试拦截所有网络请求，不使用实际账号或配置。
+
 ## 从现有安装迁移（可选）
 
 只评估或上架插件时不需要迁移。本节会替换目标 Profile 的插件注册，并复制桥接数据；必须另行确认停机和切换。

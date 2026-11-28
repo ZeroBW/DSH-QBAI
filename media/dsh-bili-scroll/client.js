@@ -273,7 +273,7 @@ function WatchTab() {
       h('button', { 'data-bd-btn': '', disabled: offset + PAGE >= total, onClick: () => go(PAGE) }, '下一页')) : null)
 }
 
-    function Panel() {
+    function Panel({ onEditState } = {}) {
       const [st, setSt, fails] = useStatus(5000)
       const [busy, setBusy] = React.useState('')
       const [msg, setMsg] = React.useState('')
@@ -324,6 +324,16 @@ function WatchTab() {
       }, [])
 
       const cfg = st?.config
+      const textDraftDirty = Boolean(cfg && (
+        (kws !== null && kws !== (cfg.keywords || []).join('\n')) ||
+        (excl !== null && excl !== (cfg.excludeWords || []).join('\n')) ||
+        (persona !== null && persona !== (cfg.personaPrompt || '')) ||
+        (cLen !== null && cLen !== (cfg.commentLength || 'medium')) ||
+        (fSort !== null && fSort !== (cfg.searchSort || 'pubdate'))
+      ))
+      const [pendingWrites, setPendingWrites] = React.useState(0)
+      const saving = Boolean(busy) || pendingWrites > 0
+      React.useEffect(() => { onEditState?.({ dirty: textDraftDirty, busy: saving }) }, [onEditState, textDraftDirty, saving])
       React.useEffect(() => {
         if (cfg && kws === null) setKws((cfg.keywords || []).join('\n'))
         if (cfg && persona === null) setPersona(cfg.personaPrompt || '')
@@ -377,6 +387,7 @@ function WatchTab() {
       }
 
       const patch = async (p, what) => {
+        setPendingWrites((n) => n + 1)
         setOptim((old) => ({ ...old, ...p }))          // 先亮起来
         // ⭐ 2026-10-28：宿主每次保存都要顺手同步进 DSH 原生设置，几百毫秒回不来 ⇒
         //    先给一句「保存中…」，不然点下去到出结果之间是一片空白（他报「以前马上就出来，现在要等一会」）
@@ -391,7 +402,7 @@ function WatchTab() {
           else say(what ? `${what}：已保存` : '已保存', 'good')
         } catch (e) { say(String(e?.message ?? e), 'warn') }
         // 不管成功失败都清掉乐观值：成功时以服务端返回为准，失败时自动回到原样
-        finally { setOptim({}); setBusy('') }
+        finally { setPendingWrites((n) => n - 1); setOptim({}); setBusy('') }
       }
 
       // 「它刷过的视频」：点开才读，读一次就留着（不会每 5 秒重拉）
@@ -1038,6 +1049,8 @@ function WatchTab() {
         // ⭐ 进「设置」：label 就是左侧导航里那一项（抄 dsh-meme 的写法）
         const slots = (typeof ctx.get === 'function' ? ctx.get('slots') : undefined) || ctx.slots
         if (!slots) return
+        const sidebarForm = 'dsh-social-hub.sidebar.form'
+        slots.inject(sidebarForm, () => slots.register({ name: sidebarForm, key: 'bili' }, Panel))
         slots.inject('settings.section', () => slots.register(
           { name: 'settings.section', id: 'bili-scroll', order: 30, label: '刷B站' },
           () => h(Panel),

@@ -534,6 +534,16 @@ window.__ModuleLoader__.load({
         var summary = summaryState[0]
         var draft = draftState[0]
         var note = noteState[0]
+        var pristine = summary && draft && nextDraft(summary, draft.provider)
+        var dirty = Boolean(pristine && (
+          draft.provider !== summary.provider || draft.apiKey !== '' ||
+          draft.baseUrl !== pristine.baseUrl || draft.model !== pristine.model ||
+          draft.proxyMode !== pristine.proxyMode || draft.proxy !== '' ||
+          REUSE.some((name) => draft.reuse[name] !== summary.reuse[name])
+        ))
+        var [saving, setSaving] = react.useState(false)
+        var onEditState = props.onEditState
+        react.useEffect(() => { onEditState?.({ dirty, busy: saving }) }, [onEditState, dirty, saving])
 
         var seed = (next, provider, keepReuse) => nextDraft(next, provider, keepReuse)
 
@@ -660,18 +670,9 @@ window.__ModuleLoader__.load({
           } else {
             var keyless = (summary.keyless || []).indexOf(draft.provider) >= 0
             var current = summary.engines[draft.provider] || { hasKey: false }
-            var pristine = seed(summary, draft.provider)
-            var dirty =
-              draft.provider !== summary.provider ||
-              draft.apiKey !== '' ||
-              draft.baseUrl !== pristine.baseUrl ||
-              draft.model !== pristine.model ||
-              draft.proxyMode !== pristine.proxyMode ||
-              draft.proxy !== '' ||
-              REUSE.some((name) => draft.reuse[name] !== summary.reuse[name])
             var customProxyMissing =
               draft.proxyMode === 'custom' && current.proxyMode !== 'custom' && draft.proxy.trim() === ''
-            var canDiscard = dirty && note !== t.saving
+            var canDiscard = dirty && !saving
             var canSave = canDiscard && !customProxyMissing
 
             var set = (key, value) => {
@@ -993,6 +994,7 @@ window.__ModuleLoader__.load({
                     type: 'button',
                     disabled: !canSave,
                     onClick: () => {
+                      setSaving(true)
                       noteState[1](t.saving)
                       var payload = savePayload(summary, draft)
                       fetch('/modlens/config', {
@@ -1022,6 +1024,7 @@ window.__ModuleLoader__.load({
                         .catch((error) => {
                           noteState[1](noteFrom(error, t.saveFailed))
                         })
+                        .finally(() => setSaving(false))
                     },
                     style: {
                       appearance: 'none',
@@ -1163,6 +1166,11 @@ window.__ModuleLoader__.load({
       }
       var ui = require('@deepseek-ai/dsh-client-ui-primitives')
       var Card = ConfigCard(react, ui, localeRef)
+      var sidebarForm = 'dsh-social-hub.sidebar.form'
+      ctx.slots.inject(sidebarForm, () => ctx.slots.register(
+        { name: sidebarForm, key: 'vision' },
+        ({ onEditState }) => react.createElement(Card, { view: 'page', onEditState }),
+      ))
       ctx.slots.inject('settings.plugin.item', function* () {
         yield ctx.slots.register({ name: 'settings.plugin.item', id: 'modlens', key: 'modlens', order: 30 }, Card)
       })

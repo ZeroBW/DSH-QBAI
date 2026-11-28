@@ -1,7 +1,7 @@
 /**
           rfcore —— 客户端半边：DSH 设置里的「SurfCore」窗口。
  *
- * 这是合体后唯一的设置入口。它按标签页装下：
+ * 主设置表单按标签页装下：
  *   概览 / 角色 / QQ / 语音 / 桌宠 / B站 / Token 额度 / 观看历史 / 记忆 / 对齐 / 扩展 / 全部参数 / 诊断
  *
  * 数据流：本组件 ⇄ /dsh-surfcore/api/*（同源 fetch）⇄ 原生配置文件。
@@ -77,6 +77,20 @@ window.__ModuleLoader__.load({
   }
 }
 .qbw-app{max-width:1020px;margin:0 auto;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:rgba(127,127,127,.04);box-shadow:0 10px 30px rgba(0,0,0,.12);overflow:hidden;display:flex;flex-direction:column;max-height:calc(100vh - 24px)}
+.qbw-sidebar-trigger{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:32px;padding:4px 6px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;cursor:pointer}
+.qbw-sidebar-trigger:hover,.qbw-sidebar-header button:hover,.qbw-sidebar-tabs button:hover,.qbw-sidebar-tabs button[aria-pressed=true]{background:var(--dsw-alias-interactive-bg-hover)}
+.qbw-sidebar-dialog{width:min(1080px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
+.qbw-sidebar-dialog[open]{display:flex;flex-direction:column}
+.qbw-sidebar-dialog::backdrop{background:var(--dsw-alias-bg-mask-1)}
+.qbw-sidebar-header,.qbw-sidebar-tabs{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l2)}
+.qbw-sidebar-header{justify-content:space-between}
+.qbw-sidebar-header h2{margin:0;font-size:16px}
+.qbw-sidebar-header button,.qbw-sidebar-tabs button{border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;padding:6px 8px;cursor:pointer}
+.qbw-sidebar-header button:disabled,.qbw-sidebar-tabs button:disabled{opacity:.6;cursor:default}
+.qbw-sidebar-tabs{flex-wrap:wrap}
+.qbw-sidebar-status{margin:0;padding:4px 12px}
+.qbw-sidebar-form{overflow:auto;min-height:0;padding:12px}
+.qbw-sidebar-form>.qbw-app{max-height:calc(100dvh - 160px)}
 .qbw-head{padding:18px 20px 14px;border-bottom:1px solid var(--dsw-alias-border-l2);background:linear-gradient(135deg,rgba(31,111,235,.10),rgba(255,122,162,.08));flex:0 0 auto}
 .qbw-tabs{flex:0 0 auto}
 .qbw-body{flex:1 1 auto;min-height:0;padding:16px 20px 8px;overflow:auto;max-height:none}
@@ -7465,7 +7479,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
     ];
     const NAMES = { nav: "SurfCore" };
 
-    function QQBIliWhaleSection() {
+    function QQBIliWhaleSection({ onEditState } = {}) {
       useStyleOnce();
       const [tab, setTab] = useState("overview");
       const [overview, setOverview] = useState(null);
@@ -7618,6 +7632,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       const setAdmin = (next) => setUnifiedPath(["admin"], next);
       const budgetDirty = Boolean(limitDraft && budget && JSON.stringify(limitDraft) !== JSON.stringify(budget.limits));
       const dirty = qq && bili && unified && (JSON.stringify({ qq, bili, unified }) !== saved || budgetDirty);
+      useEffect(() => { onEditState?.({ dirty: Boolean(dirty), busy: Boolean(busy) }); }, [onEditState, dirty, busy]);
 
       // biliToQq 开关在 MemoryTab 里通过 unified.__biliToQqToggle 过渡；这里在保存前把它落到 QQ 配置。
       const normalizedQq = useMemo(() => {
@@ -7858,8 +7873,74 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
 
     const inject = ["slots"];
     const NS = "dsh-social-hub";
+    const SIDEBAR_FORMS = "dsh-social-hub.sidebar.form";
+    const SIDEBAR_LABELS = {
+      zh: { title: "Social Hub 设置", close: "关闭", social: "QQ / 语音 / 记忆", bili: "刷 B 站", vision: "图片理解", unavailable: "此模块未启用或未加载。请检查当前配置中的插件状态。", discard: "还有未保存的修改。放弃这些修改？", busy: "操作尚未结束，请等待完成。" },
+      en: { title: "Social Hub settings", close: "Close", social: "QQ / Voice / Memory", bili: "Bilibili", vision: "Image understanding", unavailable: "This module is disabled or not loaded. Check the plugins in this profile.", discard: "Discard your unsaved changes?", busy: "Wait for the current operation to finish." },
+    };
+    const FORM_KEYS = ["social", "bili", "vision"];
+
+    function SidebarSettings({ wide, renderSlot, t }) {
+      useStyleOnce();
+      const dialog = useRef(null);
+      const trigger = useRef(null);
+      const [active, setActive] = useState(FORM_KEYS[0]);
+      const [open, setOpen] = useState(false);
+      const [editState, setEditState] = useState({ dirty: false, busy: false });
+      const allowLeave = () => !editState.busy && (!editState.dirty || window.confirm(t("discard")));
+      const close = () => {
+        if (allowLeave()) dialog.current?.close();
+      };
+      return h(React.Fragment, null,
+        h("button", {
+          ref: trigger, type: "button", className: "qbw-sidebar-trigger", title: t("title"),
+          "aria-label": t("title"), "aria-haspopup": "dialog",
+          onClick: () => { dialog.current.showModal(); setOpen(true); },
+        }, h("span", { "aria-hidden": true }, "⚙"), wide ? h("span", null, t("title")) : null),
+        h("dialog", {
+          ref: dialog, className: "qbw-sidebar-dialog", "aria-label": t("title"),
+          onCancel: (event) => {
+            if (event.target !== event.currentTarget) return;
+            event.preventDefault();
+            close();
+          },
+          onClose: (event) => {
+            if (event.target !== event.currentTarget) return;
+            setOpen(false);
+            setEditState({ dirty: false, busy: false });
+            trigger.current?.focus();
+          },
+        }, open ? h(React.Fragment, null,
+          h("header", { className: "qbw-sidebar-header" },
+            h("h2", null, t("title")),
+            h("button", { type: "button", autoFocus: true, disabled: editState.busy, onClick: close }, t("close"))),
+          h("nav", { className: "qbw-sidebar-tabs", "aria-label": t("title") },
+            FORM_KEYS.map((id) => h("button", {
+              key: id, type: "button", "aria-pressed": id === active, disabled: editState.busy,
+              onClick: () => {
+                if (id !== active && allowLeave()) {
+                  setEditState({ dirty: false, busy: false });
+                  setActive(id);
+                }
+              },
+            }, t(id)))),
+          editState.busy ? h("p", { role: "status", className: "qbw-sidebar-status" }, t("busy")) : null,
+          h("div", { className: "qbw-sidebar-form", key: active },
+            renderSlot(SIDEBAR_FORMS, { onEditState: setEditState }, {
+              entryKey: active,
+              fallback: h("p", { role: "status" }, t("unavailable")),
+            }))) : null));
+    }
 
     function apply(ctx) {
+      ctx.inject(["locale"], (scope) => {
+        scope.effect(() => scope.locale.register(NS, SIDEBAR_LABELS), "Social Hub: sidebar labels");
+        scope.slots.inject("sidebar.footer.action", () => scope.slots.register({
+          name: "sidebar.footer.action", id: NS, order: 40, locale: NS,
+          children: { [SIDEBAR_FORMS]: { kind: "keyed", scope: "root" } },
+        }, SidebarSettings));
+        scope.slots.inject(SIDEBAR_FORMS, () => scope.slots.register({ name: SIDEBAR_FORMS, key: "social" }, QQBIliWhaleSection));
+      });
       ctx.effect(
         () =>
           ctx.slots.inject("settings.section", () =>
