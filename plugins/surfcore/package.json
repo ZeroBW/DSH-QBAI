@@ -2,7 +2,7 @@
   "name": "dsh-social-hub",
   "version": "0.8.9",
   "private": true,
-  "description": "SurfCore —— QQ × B站合体插件：统一设置窗口、双向脱敏记忆、QQ/B站身份对齐、鱼群保护、可扩展的平台接入层（贴吧预留）与插件接口。",
+  "description": "dsh-QBAI：集成 QQ、B 站、语音、视觉和共享记忆的 DSH 插件。",
   "type": "module",
   "main": "./lib/index.js",
   "exports": {

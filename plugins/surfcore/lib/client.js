@@ -2179,7 +2179,7 @@ F("toolsPath", "bili.mjs 路径", "留空 = 用合体插件自带的 tools/", "t
               })),
             h("div", { className: "qbw-hint" }, "一键启动会按勾选项启动，已在跑的不重复启动；QQ 会按需打开已安装的 SnowLuma，并弹出「加载 QQ 账号」窗口自动检测进程（QQ 本身未登录时仍需扫码）。勾选「向量记忆」会启动 Embedding runtime 并把记忆方式切到向量（自检不过不会切）；一键停止会把记忆方式切回叙事。不会关闭 SnowLuma 本体。人格卡在「角色」页维护。")),
           h("div", { className: "qbw-card" },
-            h("h4", null, "DSH Social Hub · 独立维护"),
+            h("h4", null, "dsh-QBAI · 独立维护"),
             h("div", { className: "qbw-hint" }, "不检查或应用 SurfCore 上游更新。请从自己的仓库手动更新，保留本机配置和记忆。"),
             h(Btn, { kind: "qbw-btn2", onClick: runCompat, disabled: !!busy }, busy === "compat" ? "体检中…" : "插件体检")),
           (gateData?.events ?? []).length
@@ -7477,7 +7477,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
       ["advanced", "全部参数"],
       ["diag", "诊断"],
     ];
-    const NAMES = { nav: "SurfCore" };
+    const NAMES = { nav: "dsh-QBAI" };
 
     function QQBIliWhaleSection({ onEditState } = {}) {
       useStyleOnce();
@@ -7745,7 +7745,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
 
       if (!qq || !bili || !unified) {
         return h("div", { className: "qbw-app" },
-          h("div", { className: "qbw-head" }, h("p", { className: "qbw-kicker" }, "DeepSeek Harness · SurfCore"), h("h3", { className: "qbw-title" }, "SurfCore"), h("p", { className: "qbw-sub" }, "正在读取配置…")),
+          h("div", { className: "qbw-head" }, h("p", { className: "qbw-kicker" }, "DeepSeek Harness · dsh-QBAI"), h("h3", { className: "qbw-title" }, "dsh-QBAI"), h("p", { className: "qbw-sub" }, "正在读取配置…")),
           h("div", { className: "qbw-body" }, err ? h("div", { className: "qbw-err" }, err) : h("div", { className: "qbw-hint" }, "读取中…")),
           h("div", { className: "qbw-foot" }, h(Btn, { onClick: reload, disabled: !!busy }, "重试")));
       }
@@ -7776,14 +7776,14 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
 
       return h("div", { className: "qbw-app" },
         h("div", { className: "qbw-head" },
-          h("p", { className: "qbw-kicker" }, "DeepSeek Harness · SurfCore"),
-          h("h3", { className: "qbw-title" }, "SurfCore",
+          h("p", { className: "qbw-kicker" }, "DeepSeek Harness · dsh-QBAI"),
+          h("h3", { className: "qbw-title" }, "dsh-QBAI",
             h("span", { className: "qbw-badge" }, `v${overview?.version ?? "—"}`),
             h("span", { className: "qbw-dots" },
               h(StatusDot, { ok: qqStart && bridge.running && bridge.ok, warn: qqStart && bridge.running && !bridge.ok }, qqStart ? "QQ" : "QQ 关"),
               h(StatusDot, { ok: biliStart && Boolean(biliStatus.available), warn: biliStart && Boolean(biliStatus.enabled) }, biliStart ? "B站" : "B站 关"),
               h(StatusDot, { ok: biliStart && overview?.scheduler?.running }, biliStart ? "生物钟" : "生物钟关"))),
-          h("p", { className: "qbw-sub" }, "SurfCore 一个窗口管两边：QQ 的桥接与参数、B站养鱼参数、记忆卡、双向脱敏记忆、身份对齐，以及后续扩展接口。"),
+          h("p", { className: "qbw-sub" }, "配置 QQ 桥接、B 站刷站、记忆卡、双向脱敏记忆和身份对齐。"),
           h("div", { className: "qbw-actions", style: { marginTop: "10px" } },
             h(Btn, { kind: "qbw-btn2", onClick: () => setResourceOpen(true) }, "获取网盘资源（语音、向量记忆模型）"))),
         h("div", { className: "qbw-tabs" }, TABS.map(([id, label]) => h("button", {
@@ -7875,8 +7875,8 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
     const NS = "dsh-social-hub";
     const SIDEBAR_FORMS = "dsh-social-hub.sidebar.form";
     const SIDEBAR_LABELS = {
-      zh: { title: "Social Hub 设置", close: "关闭", social: "QQ / 语音 / 记忆", bili: "刷 B 站", vision: "图片理解", unavailable: "此模块未启用或未加载。请检查当前配置中的插件状态。", discard: "还有未保存的修改。放弃这些修改？", busy: "操作尚未结束，请等待完成。" },
-      en: { title: "Social Hub settings", close: "Close", social: "QQ / Voice / Memory", bili: "Bilibili", vision: "Image understanding", unavailable: "This module is disabled or not loaded. Check the plugins in this profile.", discard: "Discard your unsaved changes?", busy: "Wait for the current operation to finish." },
+      zh: { title: "dsh-QBAI 设置", close: "关闭", social: "QQ / 语音 / 记忆", bili: "刷 B 站", vision: "图片理解", unavailable: "此模块未启用或未加载。请检查当前配置中的插件状态。", discard: "还有未保存的修改。放弃这些修改？", busy: "操作尚未结束，请等待完成。" },
+      en: { title: "dsh-QBAI settings", close: "Close", social: "QQ / Voice / Memory", bili: "Bilibili", vision: "Image understanding", unavailable: "This module is disabled or not loaded. Check the plugins in this profile.", discard: "Discard your unsaved changes?", busy: "Wait for the current operation to finish." },
     };
     const FORM_KEYS = ["social", "bili", "vision"];
 
@@ -7934,7 +7934,7 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
 
     function apply(ctx) {
       ctx.inject(["locale"], (scope) => {
-        scope.effect(() => scope.locale.register(NS, SIDEBAR_LABELS), "Social Hub: sidebar labels");
+        scope.effect(() => scope.locale.register(NS, SIDEBAR_LABELS), "dsh-QBAI: sidebar labels");
         scope.slots.inject("sidebar.footer.action", () => scope.slots.register({
           name: "sidebar.footer.action", id: NS, order: 40, locale: NS,
           children: { [SIDEBAR_FORMS]: { kind: "keyed", scope: "root" } },

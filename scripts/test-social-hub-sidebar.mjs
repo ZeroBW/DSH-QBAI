@@ -115,8 +115,8 @@ try {
     await page.addScriptTag({ content: source(path) })
   }
   await page.evaluate(() => window.mountSidebar(true))
-  const launcher = page.getByRole('button', { name: 'Social Hub 设置' })
-  const dialog = page.getByRole('dialog', { name: 'Social Hub 设置' })
+  const launcher = page.getByRole('button', { name: 'dsh-QBAI 设置' })
+  const dialog = page.getByRole('dialog', { name: 'dsh-QBAI 设置' })
   await launcher.click()
   await dialog.getByRole('button', { name: 'QQ', exact: true }).click()
   const qqStart = dialog.locator('.qbw-card').filter({ has: page.getByRole('heading', { name: 'QQ 启动', exact: true }) }).getByRole('checkbox')
