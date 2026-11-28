@@ -61,7 +61,7 @@ import {
 } from './memory.js';
 import {
   bridgeLogTail, callBridge, restart as restartBridge, start as startBridge,
-  status as bridgeStatus, stop as stopBridge,
+  status as bridgeStatus, stop as stopBridge, disposeTrialBridge,
   consoleBase, consoleToken } from './bridge.js';
 import { PlatformRegistry } from './platforms.js';
 import { ExtensionHost } from './extensions.js';
@@ -1975,8 +1975,10 @@ ${body}`;
         const before = await bridgeStatus().catch(() => ({ running: false }));
         if (before.running) done(bridgeStep, true, `已在运行（端口 ${before.port}）`);
         else {
-          await startBridge({ dshWebUrl: currentDshUrl() });
-          done(bridgeStep, true, '已启动');
+          const result = await startBridge({ dshWebUrl: currentDshUrl() });
+          done(bridgeStep, result.ok === true, result.ok === true
+            ? (result.message || '已启动')
+            : [result.error || 'QQ 桥接启动失败', result.hint].filter(Boolean).join('；'));
         }
       } catch (error) { done(bridgeStep, false, String(error?.message ?? error)); }
     } catch (error) {
@@ -2294,6 +2296,9 @@ ${body}`;
   }
 
   async function snowLumaWebuiRequest(pathname, { method = 'GET', body = null, password = '' } = {}) {
+    if (process.env.DSH_SOCIAL_HUB_TRIAL === '1') {
+      throw snowLumaWebuiError('TRIAL_SNOWLUMA_EXTERNAL', '试用版不管理 SnowLuma 账号', '请在试用账号对应的 SnowLuma 窗口登录，再填写 OneBot 连接参数');
+    }
     const webui = snowLumaWebui();
     let up = false;
     for (let i = 0; i < 8; i += 1) {
@@ -2556,6 +2561,13 @@ ${body}`;
   }
 
   async function launchSnowLuma({ openWebui = true, hideConsoles = false } = {}) {
+    if (process.env.DSH_SOCIAL_HUB_TRIAL === '1') {
+      const status = await bridgeStatus();
+      if (status.snowluma?.connected === true && status.snowluma?.accountOnline === true) {
+        return { ok: true, already: true, message: '试用桥接已连接 QQ 账号' };
+      }
+      return { ok: false, code: 'TRIAL_SNOWLUMA_NOT_CONNECTED', error: '试用桥接尚未连接已登录的 QQ 账号', hint: '在 QQ 设置中填写试用账号的 OneBot WebSocket、HTTP 和令牌，然后重启桥接' };
+    }
     if (process.env.SURFCORE_SKIP_AUTOSTART === '1') {
       return { ok: true, skipped: true, message: '测试环境：跳过打开 SnowLuma' };
     }
@@ -2656,6 +2668,9 @@ ${body}`;
    * 找不到端口时再按命令行兜底。失败返回结构化原因。
    */
   async function stopSnowLuma() {
+    if (process.env.DSH_SOCIAL_HUB_TRIAL === '1') {
+      return { ok: false, code: 'TRIAL_SNOWLUMA_EXTERNAL', error: '试用版不管理 SnowLuma 进程', hint: '请在试用账号对应的 SnowLuma 窗口管理登录和退出' };
+    }
     if (process.platform !== 'win32') {
       return { ok: false, code: 'SNOWLUMA_STOP_UNSUPPORTED', error: '当前平台不支持自动关闭 SnowLuma', hint: '请手动结束 SnowLuma 进程' };
     }
@@ -3214,7 +3229,13 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
     if (bridge.running) voice = await voicePacksSnapshot();
     // QQ 这一项不能只看桥接：2026-11-24 桥接活了 13 小时、SnowLuma 一直没起，
     // 面板却显示 QQ 正常。端口快照才是「现在能不能收发消息」的本地事实。
-    const snowluma = await snowLumaPortsSnapshot().catch((error) => ({
+    const trial = process.env.DSH_SOCIAL_HUB_TRIAL === '1';
+    const trialConnected = bridge.snowluma?.connected === true && bridge.snowluma?.accountOnline === true;
+    const snowluma = trial ? {
+      state: trialConnected ? 'online' : 'down', running: trialConnected, atLogin: false,
+      onebot: trialConnected, ws: bridge.snowluma?.connected === true, webui: false, webuiUrl: '',
+      hint: trialConnected ? '' : '试用版需要在 QQ 设置里填写试用账号的 OneBot WebSocket、HTTP 和令牌，再启动桥接',
+    } : await snowLumaPortsSnapshot().catch((error) => ({
       state: 'unknown', running: false, atLogin: false, onebot: false, ws: false, webui: false,
       webuiUrl: '', hint: String(error?.message ?? error),
     }));
@@ -3256,7 +3277,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
           webuiUrl: snowluma.webuiUrl || '',
         },
         // 只有 qq.ok=false 时才有意义；都正常时给 null，面板不用判断空串。
-        hint: bridge.running && snowluma.state === 'online' ? null : (snowluma.hint || '「一键启动」会按顺序拉起桥接与 SnowLuma'),
+        hint: bridge.running && snowluma.state === 'online' ? null : (bridge.hint || snowluma.hint || '「一键启动」会按顺序拉起桥接与 SnowLuma'),
         lastError: bridge.error ?? null,
       },
       bili: {
@@ -3321,14 +3342,19 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
         const status = await bridgeStatus();
         const stale = bridgeStaleReason(status);
         const bridge = stale ? await restartBridge({ dshWebUrl: currentDshUrl() }) : await startBridge({ dshWebUrl: currentDshUrl() });
+        if (bridge?.ok !== true) return launchItem(id, false, {
+          code: bridge?.code || 'QQ_BRIDGE_START_FAILED',
+          error: bridge?.error || 'QQ 桥接启动失败',
+          hint: bridge?.hint || '查看桥接日志和控制台端口后重试',
+          detail: { bridge },
+        });
         const snowluma = await launchSnowLuma({ openWebui: false, hideConsoles: opts.hideConsoles === true }).catch((error) => ({ ok: false, error: String(error?.message ?? error), hint: '检查 SnowLuma 安装目录/允许插件打开设置' }));
-        const bridgeOk = bridge?.ok !== false;
         const snowOk = snowluma?.ok !== false || snowluma?.skipped === true || snowluma?.already === true;
-        return launchItem(id, bridgeOk && snowOk, {
-          message: [bridge?.message, snowluma?.message || snowluma?.error].filter(Boolean).join('；'),
-          code: bridgeOk && snowOk ? '' : 'QQ_START_PARTIAL',
-          error: bridgeOk ? (snowOk ? '' : `QQ 桥接已启动，但 SnowLuma 未打开：${snowluma?.error || '未知原因'}`) : (bridge?.error || bridge?.message || 'QQ 桥接启动失败'),
-          hint: bridgeOk ? (snowOk ? '' : (snowluma?.hint || '启动 SnowLuma（launcher.bat）并确认端口 3000/3001')) : '检查桥接日志/端口；必要时重启 DSH',
+        return launchItem(id, snowOk, {
+          message: [bridge.message, snowluma?.message || snowluma?.error].filter(Boolean).join('；'),
+          code: snowOk ? '' : 'QQ_START_PARTIAL',
+          error: snowOk ? '' : `QQ 桥接已启动，但 SnowLuma 未打开：${snowluma?.error || '未知原因'}`,
+          hint: snowOk ? '' : (snowluma?.hint || '启动 SnowLuma（launcher.bat）并确认端口 3000/3001'),
           needsAccount: snowluma?.needsAccount === true,
           webui: snowluma?.webui || null,
           detail: { bridge, snowluma },
@@ -4442,6 +4468,7 @@ if ($d.ShowDialog() -eq [System.Windows.Forms.DialogResult]::OK) { ${writeOut('$
 
   // 保存设置后如果开启了“随插件自动启动”，这里也覆盖一次。
   ctx.effect(() => () => {
+    disposeTrialBridge();
     try { scheduler?.stop?.(); } catch {}
     try { petPurpose.stop?.(); } catch {}
     if (petHostTimer) clearInterval(petHostTimer);

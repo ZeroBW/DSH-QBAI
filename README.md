@@ -12,11 +12,17 @@ dsh-QBAI 一次安装提供 QQ 桥接、语音、图片和视频帧读取、通�
 
 ## 安装与隔离验证
 
-用 Node 22.19+。在此仓库安装运行依赖：`npm ci --ignore-scripts --legacy-peer-deps`，再运行 `node scripts/patch-snowluma-sdk.mjs`。后一个命令只给本仓库的 SDK 安装副本补齐 Node ESM 相对导入的扩展名。SnowLuma 程序和模型不随仓库分发。
+使用 Node 22.19+，在仓库目录运行 `npm ci`。安装结束时会自动给锁定版本的 SnowLuma SDK 补齐 Node ESM 导入扩展名，并验证桥接需要的导出。如果安装时使用了 `--ignore-scripts`，请再运行 `node scripts/patch-snowluma-sdk.mjs`。SnowLuma 程序和模型需要单独准备。
 
-将已安装的 `dsh` 加入 PATH 后，运行 `node scripts/check-isolated-install.mjs`。它用临时 `DSH_HOME` 创建 Web 配置，运行安装器，核对宿主展开的条目并导入三个模块入口。它不会启动 DSH Web 服务、QQ 桥接或刷站，也不会读取现用配置、登录或记忆。
+将已安装的 `dsh` 加入 PATH 后，运行 `node scripts/check-isolated-install.mjs`。它用临时 `DSH_HOME` 创建 Web 配置，运行安装器，核对宿主展开的条目并导入三个模块入口。它会启动临时桥接，用本机模拟的 OneBot 服务验证登录查询和健康检查，完成后关闭桥接。检查不启动 DSH Web 或刷站，不需要现用凭据。
 
 给空白配置装插件时，先在目标 `DSH_HOME` 下运行 `dsh --profile web --dump-config` 初始化模板，再运行 `node scripts/setup-dsh.mjs web`。这一次安装注册本仓库内的 QQ、B 站、视觉模块和四个 MCP，不修改 DSH 安装目录。若目标配置仍注册同功能的旧插件，安装器会拒绝混装；需要接续旧配置时请走下方的迁移流程。安装后可在视觉设置中选择模型，或运行 `node media/modlens-bundle/dist/main.js doctor` 检查视觉 provider。
+
+## 保留旧插件，单独试用新版
+
+在仓库目录运行 `node scripts/social-hub-trial.mjs`。它会打开独立的 DSH Web（默认 `127.0.0.1:17943`），使用全新的 DSH 数据目录和桥接配置，不修改当前 DSH、SurfCore、B站或视觉配置。首次打开时，按需点「继续」，再关闭登录弹窗或选择稍后配置；从侧边栏底部打开「dsh-QBAI 设置」。按 `Ctrl+C` 停止服务；终端打印的临时目录保留供检查。端口冲突时加 `--port 17944`。只检查加载、不启动 Web 时，加 `--check`。
+
+试用版提供独立的账号配置和记忆，QQ 桥接与刷站默认关闭。要体验 QQ，在「dsh-QBAI 设置 → QQ」填写试用账号对应的 OneBot WebSocket、OneBot HTTP 和访问令牌，开启「启动 QQ」，保存后在「概览」点「QQ 桥接 → 启动」。SnowLuma 登录和进程由对应的 SnowLuma 窗口管理。QQ 已连接取决于试用桥接报告的登录状态。新版和旧版可使用各自的 DSH 数据目录并行运行。同一 Profile 只允许注册一套同名 MCP 工具。
 
 ## 从侧边栏修改参数
 

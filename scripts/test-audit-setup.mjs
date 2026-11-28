@@ -21,7 +21,9 @@ function fixture(name, patch = '') {
   const repo = path.join(base, 'repo');
   const home = path.join(base, 'home');
   fs.mkdirSync(path.join(repo, 'scripts'), { recursive: true });
-  fs.copyFileSync(path.join(root, 'scripts/setup-dsh.mjs'), path.join(repo, 'scripts/setup-dsh.mjs'));
+  for (const file of ['setup-dsh.mjs', 'dsh-command.mjs']) {
+    fs.copyFileSync(path.join(root, 'scripts', file), path.join(repo, 'scripts', file));
+  }
   // setup-dsh.mjs 直接从仓库源生成 bundle patch，生成器必须一起进夹具。
   fs.copyFileSync(path.join(root, 'scripts/build-agent-preset-patches.mjs'), path.join(repo, 'scripts/build-agent-preset-patches.mjs'));
   fs.cpSync(path.join(root, 'dsh'), path.join(repo, 'dsh'), { recursive: true });

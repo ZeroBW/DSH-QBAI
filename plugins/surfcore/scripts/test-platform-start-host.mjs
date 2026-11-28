@@ -11,6 +11,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import fs from 'node:fs';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -23,6 +24,15 @@ fs.writeFileSync(path.join(stateDir, 'config.json'), `${JSON.stringify({
   platforms: { start: { qq: false, bili: false } },
 }, null, 2)}\n`, 'utf8');
 
+const bridgeRoot = path.join(tmp, 'bridge');
+fs.mkdirSync(path.join(bridgeRoot, 'src'), { recursive: true });
+fs.writeFileSync(path.join(bridgeRoot, 'src', 'bridge.js'), 'process.exit(1);\n');
+const reservation = net.createServer();
+await new Promise((resolve) => reservation.listen(0, '127.0.0.1', resolve));
+const consolePort = reservation.address().port;
+await new Promise((resolve) => reservation.close(resolve));
+fs.writeFileSync(path.join(bridgeRoot, 'config.json'), JSON.stringify({ consolePort }));
+process.env.DSH_SOCIAL_HUB_BRIDGE_ROOT = bridgeRoot;
 process.env.DSH_HOME = tmp;
 process.env.USERPROFILE = tmp;
 process.env.SURFCORE_SKIP_AUTOSTART = '1';

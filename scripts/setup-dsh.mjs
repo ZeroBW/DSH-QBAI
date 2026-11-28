@@ -17,13 +17,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
-import { spawnSync } from 'node:child_process';
+import { runDsh } from './dsh-command.mjs';
 import yaml from 'js-yaml';
 import { PRESETS, buildPatches, patchFileFor } from './build-agent-preset-patches.mjs';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const REPO_ROOT = path.resolve(__dirname, '..');
 const DSH_HOME = process.env.DSH_HOME || path.join(os.homedir(), '.dsh');
+const BRIDGE_ROOT = process.env.DSH_SOCIAL_HUB_BRIDGE_ROOT || REPO_ROOT;
+if (!path.isAbsolute(BRIDGE_ROOT) || (BRIDGE_ROOT !== REPO_ROOT && !fs.existsSync(path.join(BRIDGE_ROOT, 'src', 'bridge.js')))) {
+  fatal('DSH_SOCIAL_HUB_BRIDGE_ROOT must be an absolute path containing src/bridge.js');
+}
 // MCP 的 command 必须是真 node，不能是 DSH Desktop 的 Harness.exe。
 // 复制到别处单独运行时可能没有 ../src，退回当前进程（CLI 下就是 node）。
 let NODE_EXE = process.execPath;
@@ -211,11 +215,11 @@ const MANAGED_MCP_IDS = ['mcp-snowluma', 'mcp-snowluma-host', 'mcp-web-search-sa
 function mcpEntries() {
   const node = NODE_EXE;
   const servers = {
-    'mcp-snowluma': { serverName: 'snowluma', script: path.join(REPO_ROOT, 'src', 'mcp-snowluma-safe.js'), toolCallTimeoutMs: 725000 },
-    'mcp-snowluma-host': { serverName: 'snowluma-host', script: path.join(REPO_ROOT, 'src', 'mcp-host-server.js') },
-    'mcp-web-search-safe': { serverName: 'web-search-safe', script: path.join(REPO_ROOT, 'src', 'mcp-web-search-safe.js') },
+    'mcp-snowluma': { serverName: 'snowluma', script: path.join(BRIDGE_ROOT, 'src', 'mcp-snowluma-safe.js'), toolCallTimeoutMs: 725000 },
+    'mcp-snowluma-host': { serverName: 'snowluma-host', script: path.join(BRIDGE_ROOT, 'src', 'mcp-host-server.js') },
+    'mcp-web-search-safe': { serverName: 'web-search-safe', script: path.join(BRIDGE_ROOT, 'src', 'mcp-web-search-safe.js') },
     // B站 写动作（点赞/投币/收藏/三连）。dsh-bili-scroll 只有只读工具，这里补上写能力。
-    'mcp-bili-actions': { serverName: 'bili-actions', script: path.join(REPO_ROOT, 'src', 'mcp-bili-actions.js') },
+    'mcp-bili-actions': { serverName: 'bili-actions', script: path.join(BRIDGE_ROOT, 'src', 'mcp-bili-actions.js') },
   };
   let out = '# === qq-bridge MCP BEGIN ===\n';
   out += '# 由 scripts/setup-dsh.mjs 维护；这段区块会被整体替换，请勿手工编辑内部条目。\n';
@@ -411,7 +415,7 @@ function patchProfilePackage(links) {
 }
 
 function ensureLocalModeFile() {
-  const stateDir = path.join(REPO_ROOT, 'state');
+  const stateDir = path.join(BRIDGE_ROOT, 'state');
   const modeFile = path.join(stateDir, 'mode.json');
   if (fs.existsSync(modeFile)) {
     log(`state/mode.json already exists; leave as-is (current mode may be user-configured)`);
@@ -432,20 +436,10 @@ function autoInstallProfileBundles() {
     log('auto-install skipped: QQ_BRIDGE_SKIP_DSH_INSTALL=1');
     return { attempted: false, ok: true };
   }
-  const windows = process.platform === 'win32';
-  // Node cannot spawn npm's .cmd shim directly. Keep the shell command constant;
-  // the validated (no quotes/control chars) profile travels through one quoted
-  // environment expansion, with delayed expansion disabled to preserve '!'.
-  const cmd = windows ? (process.env.ComSpec || 'cmd.exe') : 'dsh';
-  const args = windows
-    ? ['/d', '/v:off', '/s', '/c', 'dsh.cmd plugin --profile "%QQ_BRIDGE_SETUP_PROFILE%" install']
-    : ['plugin', '--profile', PROFILE, 'install'];
-  const r = spawnSync(cmd, args, {
+  const r = runDsh(['plugin', '--profile', PROFILE, 'install'], {
     encoding: 'utf8',
     timeout: 120000,
     windowsHide: true,
-    windowsVerbatimArguments: windows,
-    ...(windows ? { env: { ...process.env, QQ_BRIDGE_SETUP_PROFILE: PROFILE } } : {}),
   });
   if (r.error) {
     log(`auto-install failed to start/complete（${r.error.code || r.error.message}）。`);

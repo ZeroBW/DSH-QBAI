@@ -139,6 +139,7 @@ import {
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(__dirname, '..');
+const TRIAL = process.env.DSH_SOCIAL_HUB_TRIAL === '1';
 const STATE_DIR = path.join(ROOT, 'state');
 const STATE_FILE = path.join(STATE_DIR, 'sessions.json');
 const ROLE_STATE_FILE = path.join(STATE_DIR, 'current-role.json');
@@ -874,6 +875,9 @@ function loadConfig() {
   const p = path.join(ROOT, 'config.json');
   const file = readJsonSafe(p, null, true);
   if (!file || typeof file !== 'object' || Array.isArray(file)) throw new Error(`配置格式错误：${p}`);
+  if (TRIAL && (!String(file.snowluma?.wsUrl ?? '').trim() || !String(file.snowluma?.httpUrl ?? '').trim())) {
+    throw new Error('试用桥接需要显式配置 SnowLuma 的 wsUrl 和 httpUrl');
+  }
   const cfg = {
     dsh: {
       baseUrl: 'http://127.0.0.1:3080',
@@ -1305,7 +1309,7 @@ function loadConfig() {
   // 离线铸造会话 Cookie（见 dsh-client 的 mintBrowserSessionCookie）。
   // authTokenExplicit 记录「token 是用户填的还是这里猜的」，客户端据此排优先级。
   cfg.dsh.authTokenExplicit = Boolean(cfg.dsh.authToken);
-  if (!cfg.dsh.authToken) cfg.dsh.authToken = discoverDshLaunchToken();
+  if (!TRIAL && !cfg.dsh.authToken) cfg.dsh.authToken = discoverDshLaunchToken();
 
   // 思考强度可能被手工改成非法值（config.json 是用户可编辑的）。DeepSeek 适配器对非法值
   // 会硬拒绝，若直接透传会让每个会话的 selectModel 每次都失败；这里统一规范化并告警。
@@ -1409,6 +1413,7 @@ function loadConfig() {
   // DSH_WEB_URL；优先用它，避免桥接还指着上一次的端口。手动从 Explorer 启动时
   // 没有这个环境变量，就回退 config.json。
   const dshWebUrl = String(process.env.DSH_WEB_URL ?? '').trim();
+  if (TRIAL && !dshWebUrl) throw new Error('试用桥接需要显式配置 DSH_WEB_URL');
   if (dshWebUrl) cfg.dsh.baseUrl = dshWebUrl;
 
   return cfg;
@@ -3245,7 +3250,7 @@ async function main() {
   // 端口旧了只会 401。DSH 拉起本进程时带了 DSH_WEB_URL，start-with-dsh-port.bat 会先
   // 跑 scripts/sync-dsh-port.mjs；但直接 `npm start` 两条都没走，于是「QQ 有消息、
   // DSH 毫无反应」。这里在启动时补一次探测，只针对回环地址（远程 DSH 不覆盖）。
-  if (!String(process.env.DSH_WEB_URL ?? '').trim() && isLoopbackBaseUrl(cfg.dsh.baseUrl)) {
+  if (!TRIAL && !String(process.env.DSH_WEB_URL ?? '').trim() && isLoopbackBaseUrl(cfg.dsh.baseUrl)) {
     if (!(await probeDshBaseUrl(cfg.dsh.baseUrl))) {
       const found = await discoverDshBaseUrl();
       if (found) {
@@ -4468,6 +4473,8 @@ async function main() {
 
   function startConsoleServer() {
     const port = cfg.consolePort ?? 3100;
+    const consoleRoot = process.platform === 'win32' ? ROOT.toLowerCase() : ROOT;
+    const consoleIdentity = crypto.createHash('sha256').update(consoleRoot).digest('hex');
     // 控制台鉴权：优先用 config.consoleToken，未配置则自动生成并持久化，不再默认无鉴权。
     // 使用 let 以便控制台内手动修改令牌后热更新。
     const configuredToken = String(cfg.consoleToken ?? '').trim();
@@ -4544,9 +4551,15 @@ async function main() {
         'X-Frame-Options': 'DENY',
         'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'",
         'Cache-Control': 'no-store',
+        'X-DSH-Social-Hub-Bridge': consoleIdentity,
         'X-Content-Type-Options': 'nosniff',
         'Referrer-Policy': 'no-referrer'
       };
+      const consoleNonce = req.headers['x-dsh-social-hub-nonce'];
+      if (req.method === 'GET' && url.pathname === '/api/status' && /^[a-f0-9]{32}$/.test(consoleNonce ?? '')) {
+        SECURITY_HEADERS['X-DSH-Social-Hub-Proof'] = crypto.createHmac('sha256', consoleToken)
+          .update(`${consoleIdentity}:${consoleNonce}`).digest('hex');
+      }
       const sendJson = (obj, status = 200) => {
         res.writeHead(status, { 'content-type': 'application/json; charset=utf-8', ...SECURITY_HEADERS });
         res.end(JSON.stringify(obj, null, 2));
@@ -4819,6 +4832,7 @@ async function main() {
           sendJson({
             mode: currentMode,
             root: ROOT,
+            pid: process.pid,
             dshBaseUrl: cfg.dsh.baseUrl,
             closedAgentPreset,
             role: rs.role ?? null,
@@ -17825,6 +17839,8 @@ async function main() {
 
   let tokenHealAt = 0;
   async function healTokenIfStale(reason) {
+    // 试用只使用其显式配置的网关端点和令牌。
+    if (TRIAL) return;
     const now = Date.now();
     if (now - tokenHealAt < 10000) return;   // 节流：close 事件会连续触发
     tokenHealAt = now;

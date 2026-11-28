@@ -12,7 +12,7 @@
 #
 # Safety: the launcher (一键启动.bat) auto-restarts node when it dies, so kill the parent
 # cmd window first, then node. Never kill by port alone: verify the process is node + bridge.js.
-param([switch]$All)
+param([switch]$All, [int]$ExpectedPid = 0)
 
 $ErrorActionPreference = 'SilentlyContinue'
 try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch {}
@@ -76,6 +76,10 @@ Write-Output ("  console port (config.json): {0}" -f $port)
 
 $bridgeStopped = $false
 $bridgePid = Get-ListenerPid $port
+if ($ExpectedPid -gt 0 -and $bridgePid -ne $ExpectedPid) {
+    Write-Output '[!] Console listener changed; refusing to stop it.'
+    exit 1
+}
 if ($bridgePid) {
     if (Test-IsBridge $bridgePid) {
         $bridgeStopped = [bool](Stop-WithParent $bridgePid 'bridge')

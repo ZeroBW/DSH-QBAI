@@ -14,11 +14,12 @@
 //   ④ 端点自愈的开关：`followDiscoveredEndpoint` 默认必须仍是「跟随」（保持既有行为），
 //      但要真的能关掉（多实例/多账号场景，实测踩过：指向死端口仍被自愈改回真实端点）。
 //
-// 同时校验一条**依赖契约**：`@snowluma/*` 的 npm 发布版有 ESM 扩展名 bug，必须靠
-// postinstall 补丁才能被纯 Node ESM 解析。上游若哪天修好了，这个测试会提醒我们补丁可以退休。
+// 同时校验桥接使用的 SDK 导出可由纯 Node ESM 加载。
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -56,41 +57,42 @@ test('SnowLuma 客户端库不低于 bot_status 出现的版本（1.14.17）', (
   }
 });
 
-test('客户端库确实可被纯 Node ESM 解析（postinstall 补丁的成果）', async () => {
-  // 上游打包 bug：dist 内相对导入缺 .js 扩展名，纯 Node ESM 解析不了。补丁是让它可 import 的
-  // **唯一**东西，所以「能 import」本身就是补丁生效的证据（与安装顺序无关）。
-  const sdk = await import('@snowluma/sdk');
-  assert.equal(typeof sdk.SnowLumaWebSocketClient, 'function', 'SnowLumaWebSocketClient 应可导入');
-  assert.match(String(pkg.scripts?.postinstall ?? ''), /patch-snowluma-sdk/, 'postinstall 必须仍挂补丁脚本');
+test('客户端库确实可被纯 Node ESM 解析', async () => {
+  const { SnowLumaWebSocketClient, text } = await import('@snowluma/sdk');
+  assert.equal(typeof SnowLumaWebSocketClient, 'function');
+  assert.equal(typeof text, 'function');
+});
 
-  // 顺带报告 dist 里是否还有**未修**的相对导入。
-  // ⚠️ 这里刻意**只提示不断言**：补丁是就地把扩展名补上的，跑过一次之后自然就"没有需要修的了"，
-  //    所以"命中 0 个"既可能是上游修好了、也可能只是本机已经补过 —— 断言它会让这条测试
-  //    依赖安装顺序（第一版就是这么写错的，装完再跑必红）。
-  const dist = path.join(ROOT, 'node_modules', '@snowluma', 'sdk', 'dist');
-  let unresolved = 0;
-  const walk = (dir) => {
-    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
-      const full = path.join(dir, e.name);
-      if (e.isDirectory()) { walk(full); continue; }
-      if (!full.endsWith('.js')) continue;
-      const src = fs.readFileSync(full, 'utf8');
-      for (const m of src.matchAll(/from\s+'(\.\.?\/[^']+)'/g)) {
-        const spec = m[1];
-        if (spec.endsWith('.js') || spec.endsWith('.json')) continue;
-        const t = path.resolve(path.dirname(full), spec);
-        if (fs.existsSync(t + '.js') || fs.existsSync(t + '.json')) unresolved += 1;
-      }
-    }
-  };
-  if (fs.existsSync(dist)) {
-    walk(dist);
-    console.log(unresolved === 0
-      ? '  ℹ️  dist 中没有未修的相对导入（补丁已生效，或上游已修好 —— 两种情况都不需要动作）'
-      : `  ⚠️  dist 中仍有 ${unresolved} 处未修的相对导入：postinstall 可能没跑到，请重跑 npm install`);
-    assert.equal(unresolved, 0, 'dist 里不应残留未修的相对导入（否则 postinstall 没生效）');
-  } else {
-    console.log('  ⏭  跳过 dist 扫描：@snowluma/sdk 未安装');
+test('the SDK repair is idempotent and rejects unresolved imports before writing', (t) => {
+  const fixture = fs.mkdtempSync(path.join(os.tmpdir(), 'snowluma-esm-test-'));
+  t.after(() => fs.rmSync(fixture, { recursive: true, force: true }));
+  const script = path.join(fixture, 'scripts', 'patch-snowluma-sdk.mjs');
+  const sdk = path.join(fixture, 'node_modules', '@snowluma', 'sdk');
+  const entry = path.join(sdk, 'dist', 'index.js');
+  fs.mkdirSync(path.dirname(script));
+  fs.mkdirSync(path.dirname(entry), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'scripts', path.basename(script)), script);
+  fs.writeFileSync(path.join(sdk, 'package.json'), JSON.stringify({
+    name: '@snowluma/sdk', version: pkg.dependencies['@snowluma/sdk'],
+    type: 'module', exports: './dist/index.js',
+  }));
+  fs.writeFileSync(path.join(sdk, 'dist', 'client.js'), 'export class SnowLumaWebSocketClient {}\n');
+  const prefix = "export { SnowLumaWebSocketClient } from './client';\n";
+  fs.writeFileSync(entry, `${prefix}export { text } from './missing';\n`);
+  const run = () => spawnSync(process.execPath, [script], {
+    env: { SystemRoot: process.env.SystemRoot }, encoding: 'utf8', timeout: 10_000,
+  });
+  const rejected = run();
+  assert.equal(rejected.status, 1, rejected.error?.message ?? rejected.stderr);
+  assert.match(rejected.stderr, /Unresolved SDK ESM import \.\/missing/);
+  assert.equal(fs.readFileSync(entry, 'utf8'), `${prefix}export { text } from './missing';\n`);
+
+  fs.writeFileSync(entry, `${prefix}export function text() {}\n`);
+  for (const expectedCount of [1, 0]) {
+    const result = run();
+    assert.equal(result.status, 0, result.error?.message ?? result.stderr);
+    assert.ok(result.stdout.includes(`(${expectedCount} files repaired)`), result.stdout);
+    assert.equal(fs.readFileSync(entry, 'utf8'), "export { SnowLumaWebSocketClient } from './client.js';\nexport function text() {}\n");
   }
 });
 

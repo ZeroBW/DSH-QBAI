@@ -7,7 +7,23 @@
  * 这种「字段漏传」不会报错、不会崩，只会在用户面前显示错误结论，必须有断言钉住。
  */
 import assert from 'node:assert/strict';
-import { callBridge, mapStatusPayload } from '../lib/bridge.js';
+import { createHash, createHmac } from 'node:crypto';
+import fs from 'node:fs';
+import http from 'node:http';
+import net from 'node:net';
+import os from 'node:os';
+import path from 'node:path';
+
+const fixtureRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'social-hub-bridge-test-'));
+const root = fs.realpathSync(fixtureRoot);
+fs.mkdirSync(path.join(root, 'src'));
+fs.writeFileSync(path.join(root, 'src', 'bridge.js'), 'process.exit(42);\n');
+fs.mkdirSync(path.join(root, 'state'));
+fs.writeFileSync(path.join(root, 'state', 'bridge.lock'), String(process.pid));
+process.env.DSH_SOCIAL_HUB_BRIDGE_ROOT = root;
+process.env.DSH_HOME = path.join(root, 'dsh');
+delete process.env.DSH_SOCIAL_HUB_TRIAL;
+const { callBridge, mapStatusPayload, status, start, stop, restart } = await import('../lib/bridge.js');
 
 // 1) 桥接已就绪：dshReady 必须透出，且字段形状与设置页/弹窗约定一致。
 const ready = mapStatusPayload(
@@ -67,23 +83,141 @@ assert.equal(withClosure.closure?.enabled, true);
 assert.equal(withClosure.closure?.active?.key, 'private:123');
 assert.equal(mapStatusPayload({}).closure, null);
 
-// 5) 写操作必须带 application/json：桥接没收到这个头会直接 415，
-//    而调用方只看到「请求必须是 application/json」——「立即分享一次」曾因此静默失败。
-{
-  const realFetch = globalThis.fetch;
-  let seen = null;
-  globalThis.fetch = async (url, init) => {
-    seen = { url: String(url), init };
-    return { ok: true, status: 200, text: async () => '{"ok":true}' };
-  };
-  const post = await callBridge('/api/bili/share-now', { method: 'POST' });
-  assert.equal(post.ok, true);
-  assert.match(String(seen.init.headers['content-type']), /application\/json/, 'POST 必须带 JSON content-type');
-  assert.equal(seen.init.body, '{}', '无参数的 POST 也要发空对象，桥接才不会 415');
-  await callBridge('/api/status');
-  assert.equal(seen.init.body, undefined, 'GET 不应该带 body');
-  assert.equal(seen.init.headers['content-type'], undefined, 'GET 不需要 content-type');
-  globalThis.fetch = realFetch;
+const token = 'fixture-console-token';
+const id = createHash('sha256').update(process.platform === 'win32' ? root.toLowerCase() : root).digest('hex');
+const challenge = { ok: false, error: '未授权：请提供控制台访问令牌' };
+const payload = { root, mode: 'reserved2', dshReady: false, pid: process.pid };
+const config = (port, consoleToken = token) => {
+  fs.writeFileSync(path.join(root, 'config.json'), JSON.stringify({ consolePort: port, consoleToken }));
+};
+const json = (res, status, data, headers = {}) => {
+  res.writeHead(status, { 'content-type': 'application/json', ...headers });
+  res.end(JSON.stringify(data));
+};
+async function withServer(server, test) {
+  const sockets = new Set();
+  server.on('connection', (socket) => {
+    sockets.add(socket);
+    socket.on('close', () => sockets.delete(socket));
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  config(port);
+  try {
+    await test(port);
+  } finally {
+    for (const socket of sockets) socket.destroy();
+    await new Promise((resolve) => server.close(resolve));
+  }
+  return port;
 }
 
+try {
+  const freedPort = await withServer(net.createServer(), async () => {
+    const result = await status();
+    assert.equal(result.running, false);
+    assert.equal(result.portOpen, true);
+    assert.equal(result.portOccupied, true);
+    assert.equal(result.code, 'BRIDGE_PORT_OCCUPIED');
+    assert.equal(result.pid, null);
+  });
+  config(freedPort);
+  assert.equal((await status()).code, 'BRIDGE_NOT_RUNNING');
+
+  let credentialRequests = 0;
+  await withServer(http.createServer((req, res) => {
+    if (req.headers['x-console-token']) credentialRequests++;
+    json(res, 200, payload);
+  }), async () => {
+    assert.equal((await start()).code, 'BRIDGE_PORT_OCCUPIED');
+    assert.equal((await stop()).code, 'BRIDGE_PORT_OCCUPIED');
+    assert.equal((await restart()).code, 'BRIDGE_PORT_OCCUPIED');
+    assert.equal((await callBridge('/api/bili/share-now', { method: 'POST' })).code, 'BRIDGE_PORT_OCCUPIED');
+    assert.equal(credentialRequests, 0);
+  });
+
+  let seen;
+  await withServer(http.createServer(async (req, res) => {
+    const headers = { 'x-dsh-social-hub-bridge': id };
+    const nonce = req.headers['x-dsh-social-hub-nonce'];
+    if (nonce) headers['x-dsh-social-hub-proof'] = createHmac('sha256', token).update(`${id}:${nonce}`).digest('hex');
+    if (!req.headers['x-console-token']) return json(res, 401, challenge, headers);
+    credentialRequests++;
+    assert.equal(req.headers['x-console-token'], token);
+    if (req.url === '/api/status') return json(res, 200, payload, headers);
+    let body = '';
+    for await (const chunk of req) body += chunk;
+    seen = { headers: req.headers, body };
+    json(res, 200, { ok: true }, headers);
+  }), async (port) => {
+    config(port, 'wrong-console-token');
+    const failed = await status();
+    assert.equal(failed.code, 'BRIDGE_AUTH_FAILED');
+    assert.equal(failed.portOccupied, false);
+    assert.equal(failed.running, false);
+    assert.equal(credentialRequests, 0);
+    fs.writeFileSync(path.join(root, 'state', 'console-token'), token);
+    config(port, 'too-short');
+    const running = await status();
+    assert.equal(running.running, true);
+    assert.equal(running.dshReady, false);
+    assert.equal(running.pid, process.pid);
+    assert.equal('token' in running, false);
+    assert.equal((await start()).already, true);
+    assert.equal((await callBridge('/api/status')).data.root, root);
+    assert.equal((await callBridge('/api/bili/share-now', { method: 'POST' })).ok, true);
+    assert.equal(seen.headers['content-type'], 'application/json');
+    assert.equal(seen.body, '{}');
+    assert.equal((await callBridge('/api/example')).ok, true);
+    assert.equal(seen.headers['content-type'], undefined);
+    assert.equal(seen.body, '');
+  });
+
+  let responseRoot = root;
+  await withServer(http.createServer((req, res) => {
+    if (!req.headers['x-console-token']) return json(res, 401, challenge);
+    return json(res, 200, { ...payload, root: responseRoot });
+  }), async () => {
+    assert.equal((await status()).running, true);
+    responseRoot = path.dirname(root);
+    assert.equal((await status()).code, 'BRIDGE_PORT_OCCUPIED');
+  });
+
+  const trialPort = await withServer(net.createServer(), async () => {});
+  config(trialPort);
+  fs.writeFileSync(path.join(root, 'src', 'bridge.js'), `
+    const http = require('node:http');
+    const fs = require('node:fs');
+    const { createHmac } = require('node:crypto');
+    const token = ${JSON.stringify(token)};
+    const id = ${JSON.stringify(id)};
+    const root = ${JSON.stringify(root)};
+    fs.writeFileSync('state/bridge.lock', String(process.pid));
+    http.createServer((req, res) => {
+      const headers = { 'x-dsh-social-hub-bridge': id };
+      const nonce = req.headers['x-dsh-social-hub-nonce'];
+      if (nonce) headers['x-dsh-social-hub-proof'] = createHmac('sha256', token).update(id + ':' + nonce).digest('hex');
+      const ok = req.headers['x-console-token'] === token;
+      res.writeHead(ok ? 200 : 401, headers);
+      res.end(JSON.stringify(ok ? { root, mode: 'reserved2', dshReady: true, pid: process.pid } : ${JSON.stringify(challenge)}));
+    }).listen(${trialPort}, '127.0.0.1');
+  `);
+  process.env.DSH_SOCIAL_HUB_TRIAL = '1';
+  const trial = await import('../lib/bridge.js?isolated-trial');
+  try {
+    const launch = await trial.start();
+    assert.equal(launch.ok, true, JSON.stringify(launch));
+    const running = await trial.status();
+    assert.equal(running.running, true);
+    assert.notEqual(running.pid, process.pid);
+    assert.equal(await trial.disposeTrialBridge(), true);
+    assert.equal(trial.pidAlive(running.pid), false);
+    assert.equal((await trial.status()).code, 'BRIDGE_NOT_RUNNING');
+    assert.equal((await trial.start()).ok, false);
+  } finally {
+    await trial.disposeTrialBridge();
+  }
+} finally {
+  fs.rmSync(root, { recursive: true, force: true });
+}
 console.log('bridge-status tests OK');

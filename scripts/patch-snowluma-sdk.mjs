@@ -1,48 +1,72 @@
-// 修复 @snowluma 系列 npm 包的发布打包 bug：dist 内的相对导入缺少 .js 扩展名，
-// 纯 Node ESM 无法解析（bundler 可以）。postinstall 时对每个包 dist 下所有 .js
-// 文件做机械修补：仅当目标文件存在时才补扩展名，否则保持原样。
+// SnowLuma SDK 1.14.22 emits extensionless ESM imports. Repair its installed JavaScript
+// before startup and verify the bridge's ESM imports without opening a connection.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const ROOT = path.resolve(__dirname, '..');
+const root = fileURLToPath(new URL('..', import.meta.url));
+const expectedVersion = '1.14.22';
 
-const TARGETS = ['@snowluma/sdk', '@snowluma/mcp'];
-
-function walk(dir, out = []) {
-  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-    const full = path.join(dir, entry.name);
-    if (entry.isDirectory()) walk(full, out);
-    else out.push(full);
+function requireLocalPath(file, kind) {
+  const stat = fs.lstatSync(file);
+  if (!(kind === 'directory' ? stat.isDirectory() : stat.isFile())) {
+    throw new Error(`Expected a regular ${kind}: ${file}`);
   }
-  return out;
 }
 
-let total = 0;
-for (const pkg of TARGETS) {
-  const distRoot = path.join(ROOT, 'node_modules', pkg, 'dist');
-  if (!fs.existsSync(distRoot)) {
-    console.log(`[patch-snowluma] ${pkg}: dist 不存在，跳过`);
-    continue;
-  }
-  let patched = 0;
-  for (const file of walk(distRoot)) {
-    if (!file.endsWith('.js')) continue;
-    const src = fs.readFileSync(file, 'utf8');
-    const next = src.replace(/from\s+'(\.[^']+)'/g, (m, spec) => {
-      if (spec.endsWith('.js') || spec.endsWith('.json')) return m;
-      const target = path.resolve(path.dirname(file), spec);
-      if (fs.existsSync(target + '.js')) return m.replace(spec, spec + '.js');
-      if (fs.existsSync(target + '.json')) return m.replace(spec, spec + '.json');
-      return m;
-    });
-    if (next !== src) {
-      fs.writeFileSync(file, next);
-      patched += 1;
+function collectJs(dir) {
+  const files = [];
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const file = path.join(dir, entry.name);
+    if (entry.isDirectory()) files.push(...collectJs(file));
+    else if (entry.name.endsWith('.js')) {
+      requireLocalPath(file, 'file');
+      files.push(file);
     }
   }
-  console.log(`[patch-snowluma] ${pkg}: 修补了 ${patched} 个文件`);
-  total += patched;
+  return files;
 }
-console.log(`[patch-snowluma] 合计 ${total} 个文件`);
+
+async function patchInstalledSdk() {
+  const modules = path.join(root, 'node_modules');
+  const scope = path.join(modules, '@snowluma');
+  const sdk = path.join(scope, 'sdk');
+  const dist = path.join(sdk, 'dist');
+  for (const dir of [modules, scope, sdk, dist]) requireLocalPath(dir, 'directory');
+  const manifestPath = path.join(sdk, 'package.json');
+  requireLocalPath(manifestPath, 'file');
+  const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf8'));
+  if (manifest.name !== '@snowluma/sdk' || manifest.version !== expectedVersion) {
+    throw new Error(`Expected @snowluma/sdk@${expectedVersion}, found ${manifest.name}@${manifest.version}. Review this patch when changing the SDK version.`);
+  }
+
+  const files = new Set(collectJs(dist));
+  const changes = new Map();
+  // The pinned build emits static imports and re-exports on single lines.
+  const relativeFrom = /^((?:import|export) [^\r\n]*? from ')(\.\.?\/[^'\r\n]+)'(?=;)/gm;
+  for (const file of files) {
+    const source = fs.readFileSync(file, 'utf8');
+    const patched = source.replace(relativeFrom, (_statement, prefix, specifier) => {
+      const withExtension = specifier.endsWith('.js') ? specifier : `${specifier}.js`;
+      if (!files.has(path.resolve(path.dirname(file), withExtension))) {
+        throw new Error(`Unresolved SDK ESM import ${specifier} in ${file}`);
+      }
+      return `${prefix}${withExtension}'`;
+    });
+    if (patched !== source) changes.set(file, patched);
+  }
+  for (const [file, source] of changes) fs.writeFileSync(file, source);
+
+  const { SnowLumaWebSocketClient, text } = await import('@snowluma/sdk');
+  if (typeof SnowLumaWebSocketClient !== 'function' || typeof text !== 'function') {
+    throw new Error('Missing SnowLumaWebSocketClient or text export');
+  }
+  console.log(`[patch-snowluma] Verified @snowluma/sdk ESM imports (${changes.size} files repaired).`);
+}
+
+try {
+  await patchInstalledSdk();
+} catch (error) {
+  console.error(`[patch-snowluma] ${error.message}`);
+  process.exitCode = 1;
+}
