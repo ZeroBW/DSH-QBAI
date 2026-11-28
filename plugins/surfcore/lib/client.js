@@ -77,20 +77,18 @@ window.__ModuleLoader__.load({
   }
 }
 .qbw-app{max-width:1020px;margin:0 auto;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:rgba(127,127,127,.04);box-shadow:0 10px 30px rgba(0,0,0,.12);overflow:hidden;display:flex;flex-direction:column;max-height:calc(100vh - 24px)}
-.qbw-sidebar-trigger{display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:32px;padding:4px 6px;border:0;border-radius:8px;background:transparent;color:var(--dsw-alias-label-primary);font:inherit;cursor:pointer}
-.qbw-sidebar-trigger:hover,.qbw-sidebar-header button:hover,.qbw-sidebar-tabs button:hover,.qbw-sidebar-tabs button[aria-pressed=true]{background:var(--dsw-alias-interactive-bg-hover)}
-.qbw-sidebar-dialog{width:min(1080px,calc(100vw - 24px));max-height:calc(100dvh - 24px);padding:0;border:1px solid var(--dsw-alias-border-l2);border-radius:14px;background:var(--dsw-alias-bg-layer-2);color:var(--dsw-alias-label-primary)}
-.qbw-sidebar-dialog[open]{display:flex;flex-direction:column}
-.qbw-sidebar-dialog::backdrop{background:var(--dsw-alias-bg-mask-1)}
-.qbw-sidebar-header,.qbw-sidebar-tabs{display:flex;align-items:center;gap:8px;padding:8px 12px;border-bottom:1px solid var(--dsw-alias-border-l2)}
-.qbw-sidebar-header{justify-content:space-between}
-.qbw-sidebar-header h2{margin:0;font-size:16px}
-.qbw-sidebar-header button,.qbw-sidebar-tabs button{border:0;border-radius:8px;background:transparent;color:inherit;font:inherit;padding:6px 8px;cursor:pointer}
-.qbw-sidebar-header button:disabled,.qbw-sidebar-tabs button:disabled{opacity:.6;cursor:default}
-.qbw-sidebar-tabs{flex-wrap:wrap}
-.qbw-sidebar-status{margin:0;padding:4px 12px}
-.qbw-sidebar-form{overflow:auto;min-height:0;padding:12px}
-.qbw-sidebar-form>.qbw-app{max-height:calc(100dvh - 160px)}
+.qbw-page{--qbw-page-inset:clamp(20px,4vw,48px);display:flex;flex-direction:column;box-sizing:border-box;height:100%;min-height:0;color:var(--dsw-alias-label-primary);font-size:13px;line-height:20px}
+.qbw-page-head{flex:0 0 auto;display:flex;flex-direction:column;gap:4px;padding:28px var(--qbw-page-inset) 12px;border-bottom:1px solid var(--dsw-alias-border-l2)}
+.qbw-page-title{margin:0;font-size:19px;line-height:28px;font-weight:600}
+.qbw-page-intro{margin:0;color:var(--qbw-muted);font-size:12px;line-height:18px}
+.qbw-page-tabs{flex:0 0 auto;display:flex;gap:2px;padding:8px var(--qbw-page-inset) 0;border-bottom:1px solid var(--dsw-alias-border-l2);overflow-x:auto;background:rgba(127,127,127,.025)}
+.qbw-page-tab{border:0;border-bottom:2px solid transparent;border-radius:6px 6px 0 0;background:transparent;color:var(--dsw-alias-label-secondary);font:inherit;font-size:12.5px;padding:8px 10px 9px;cursor:pointer;white-space:nowrap}
+.qbw-page-tab:hover{background:rgba(127,127,127,.08);color:var(--dsw-alias-label-primary)}
+.qbw-page-tab[aria-pressed=true]{color:var(--dsw-alias-label-primary);border-bottom-color:var(--dsw-alias-brand-primary);font-weight:600}
+.qbw-page-tab:disabled{opacity:.6;cursor:default}
+.qbw-page-status{margin:0;padding:6px var(--qbw-page-inset) 0;font-size:12px}
+.qbw-page-body{flex:1 1 auto;min-height:0;overflow:auto;padding:16px var(--qbw-page-inset) 40px}
+.qbw-page-body>.qbw-app{max-height:none;box-shadow:none}
 .qbw-head{padding:18px 20px 14px;border-bottom:1px solid var(--dsw-alias-border-l2);background:linear-gradient(135deg,rgba(31,111,235,.10),rgba(255,122,162,.08));flex:0 0 auto}
 .qbw-tabs{flex:0 0 auto}
 .qbw-body{flex:1 1 auto;min-height:0;padding:16px 20px 8px;overflow:auto;max-height:none}
@@ -7883,70 +7881,74 @@ F("socialV2.voice.ffmpegPath", "ffmpeg 路径", "留空走 PATH", "text", { wide
     const NS = "dsh-social-hub";
     const SIDEBAR_FORMS = "dsh-social-hub.sidebar.form";
     const SIDEBAR_LABELS = {
-      zh: { title: "dsh-QBAI 设置", close: "关闭", social: "QQ / 语音 / 记忆", bili: "刷 B 站", vision: "图片理解", unavailable: "此模块未启用或未加载。请检查当前配置中的插件状态。", discard: "还有未保存的修改。放弃这些修改？", busy: "操作尚未结束，请等待完成。" },
-      en: { title: "dsh-QBAI settings", close: "Close", social: "QQ / Voice / Memory", bili: "Bilibili", vision: "Image understanding", unavailable: "This module is disabled or not loaded. Check the plugins in this profile.", discard: "Discard your unsaved changes?", busy: "Wait for the current operation to finish." },
+      zh: { title: "dsh-QBAI 设置", intro: "QQ、B 站与图片理解的快捷设置；完整参数在「设置 → dsh-QBAI」。", close: "关闭", social: "QQ / 语音 / 记忆", bili: "刷 B 站", vision: "图片理解", unavailable: "此模块未启用或未加载。请检查当前配置中的插件状态。", discard: "还有未保存的修改。放弃这些修改？", busy: "操作尚未结束，请等待完成。" },
+      en: { title: "dsh-QBAI settings", intro: "Quick settings for QQ, Bilibili, and image understanding. Full options live in Settings → dsh-QBAI.", close: "Close", social: "QQ / Voice / Memory", bili: "Bilibili", vision: "Image understanding", unavailable: "This module is disabled or not loaded. Check the plugins in this profile.", discard: "Discard your unsaved changes?", busy: "Wait for the current operation to finish." },
     };
     const FORM_KEYS = ["social", "bili", "vision"];
 
-    function SidebarSettings({ wide, renderSlot, t }) {
+    /** The sidebar row's gear glyph; the sidebar owns the button, label, and selected state. */
+    function SettingsPanelIcon({ size = 18 }) {
+      const teeth = [];
+      for (let step = 0; step < 8; step += 1) {
+        const angle = (step * Math.PI) / 4;
+        teeth.push(h("line", {
+          key: step,
+          x1: 8 + 5.1 * Math.cos(angle), y1: 8 + 5.1 * Math.sin(angle),
+          x2: 8 + 6.9 * Math.cos(angle), y2: 8 + 6.9 * Math.sin(angle),
+          stroke: "currentColor", strokeWidth: 1.3, strokeLinecap: "round",
+        }));
+      }
+      return h("svg", {
+        width: size, height: size, viewBox: "0 0 16 16", fill: "none",
+        "aria-hidden": "true", focusable: "false", style: { display: "block" },
+      }, h("circle", { cx: 8, cy: 8, r: 3.4, stroke: "currentColor", strokeWidth: 1.3 }), teeth);
+    }
+
+    /**
+     * The global panel behind the sidebar row: the same quick forms the old footer
+     * dialog hosted, laid out as a full page because a `main` panel owns the column.
+     */
+    function SettingsPanelPage({ renderSlot, t }) {
       useStyleOnce();
-      const dialog = useRef(null);
-      const trigger = useRef(null);
       const [active, setActive] = useState(FORM_KEYS[0]);
-      const [open, setOpen] = useState(false);
       const [editState, setEditState] = useState({ dirty: false, busy: false });
       const allowLeave = () => !editState.busy && (!editState.dirty || window.confirm(t("discard")));
-      const close = () => {
-        if (allowLeave()) dialog.current?.close();
-      };
-      return h(React.Fragment, null,
-        h("button", {
-          ref: trigger, type: "button", className: "qbw-sidebar-trigger", title: t("title"),
-          "aria-label": t("title"), "aria-haspopup": "dialog",
-          onClick: () => { dialog.current.showModal(); setOpen(true); },
-        }, h("span", { "aria-hidden": true }, "⚙"), wide ? h("span", null, t("title")) : null),
-        h("dialog", {
-          ref: dialog, className: "qbw-sidebar-dialog", "aria-label": t("title"),
-          onCancel: (event) => {
-            if (event.target !== event.currentTarget) return;
-            event.preventDefault();
-            close();
-          },
-          onClose: (event) => {
-            if (event.target !== event.currentTarget) return;
-            setOpen(false);
-            setEditState({ dirty: false, busy: false });
-            trigger.current?.focus();
-          },
-        }, open ? h(React.Fragment, null,
-          h("header", { className: "qbw-sidebar-header" },
-            h("h2", null, t("title")),
-            h("button", { type: "button", autoFocus: true, disabled: editState.busy, onClick: close }, t("close"))),
-          h("nav", { className: "qbw-sidebar-tabs", "aria-label": t("title") },
-            FORM_KEYS.map((id) => h("button", {
-              key: id, type: "button", "aria-pressed": id === active, disabled: editState.busy,
-              onClick: () => {
-                if (id !== active && allowLeave()) {
-                  setEditState({ dirty: false, busy: false });
-                  setActive(id);
-                }
-              },
-            }, t(id)))),
-          editState.busy ? h("p", { role: "status", className: "qbw-sidebar-status" }, t("busy")) : null,
-          h("div", { className: "qbw-sidebar-form", key: active },
-            renderSlot(SIDEBAR_FORMS, { onEditState: setEditState }, {
-              entryKey: active,
-              fallback: h("p", { role: "status" }, t("unavailable")),
-            }))) : null));
+      return h("section", { className: "qbw-page", "aria-label": t("title") },
+        h("header", { className: "qbw-page-head", "data-window-drag": true },
+          h("h1", { className: "qbw-page-title" }, t("title")),
+          h("p", { className: "qbw-page-intro" }, t("intro"))),
+        h("nav", { className: "qbw-page-tabs", "aria-label": t("title") },
+          FORM_KEYS.map((id) => h("button", {
+            key: id, type: "button", className: "qbw-page-tab", "aria-pressed": id === active,
+            disabled: editState.busy,
+            onClick: () => {
+              if (id !== active && allowLeave()) {
+                setEditState({ dirty: false, busy: false });
+                setActive(id);
+              }
+            },
+          }, t(id)))),
+        editState.busy ? h("p", { role: "status", className: "qbw-page-status" }, t("busy")) : null,
+        h("div", { className: "qbw-page-body", key: active },
+          renderSlot(SIDEBAR_FORMS, { onEditState: setEditState }, {
+            entryKey: active,
+            fallback: h("p", { role: "status" }, t("unavailable")),
+          })));
     }
 
     function apply(ctx) {
       ctx.inject(["locale"], (scope) => {
-        scope.effect(() => scope.locale.register(NS, SIDEBAR_LABELS), "dsh-QBAI: sidebar labels");
-        scope.slots.inject("sidebar.footer.action", () => scope.slots.register({
-          name: "sidebar.footer.action", id: NS, order: 40, locale: NS,
+        const t = typeof scope.locale.bind === "function"
+          ? scope.locale.bind(NS)
+          : (key) => SIDEBAR_LABELS.zh[key] ?? key;
+        scope.effect(() => scope.locale.register(NS, SIDEBAR_LABELS), "dsh-QBAI: panel labels");
+        scope.slots.inject("main", () => scope.slots.register({
+          name: "main", key: NS, locale: NS,
           children: { [SIDEBAR_FORMS]: { kind: "keyed", scope: "root" } },
-        }, SidebarSettings));
+        }, SettingsPanelPage));
+        scope.slots.inject("sidebar.panellist", () => scope.slots.register({
+          name: "sidebar.panellist", id: NS, order: 30, locale: NS, label: () => t("title"),
+        }, SettingsPanelIcon));
         scope.slots.inject(SIDEBAR_FORMS, () => scope.slots.register({ name: SIDEBAR_FORMS, key: "social" }, QQBIliWhaleSection));
       });
       ctx.effect(

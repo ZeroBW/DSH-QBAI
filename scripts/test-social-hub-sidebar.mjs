@@ -73,7 +73,7 @@ try {
   await page.addScriptTag({ path: reactScript })
   await page.addScriptTag({ path: domScript })
   await page.addScriptTag({ content: `
-    const declarations = new Set(['sidebar.footer.action', 'settings.section', 'settings.plugin.item', 'plugins.bundle.config']);
+    const declarations = new Set(['main', 'sidebar.panellist', 'settings.section', 'settings.plugin.item', 'plugins.bundle.config']);
     const entries = new Map(), listeners = new Map(), pending = new Map(), dictionaries = {};
     const slots = {
       inject(name, callback) {
@@ -97,6 +97,7 @@ try {
     };
     const locale = {
       register(ns, dict) { dictionaries[ns] = dict; return () => delete dictionaries[ns]; },
+      bind(ns) { return (key) => (dictionaries[ns]?.['zh'] ?? {})[key] ?? key; },
       subscribe() { return () => {}; }, getSnapshot() { return { active: 'zh' }; },
     };
     const ctx = { slots, locale, inject: (_keys, cb) => cb(ctx), effect: (cb) => cb() };
@@ -109,9 +110,9 @@ try {
       if (id === 'dsh-social-hub-vision') window.mountVision = () => plugin.apply(ctx);
       else plugin.apply(ctx);
     } };
-    window.mountSidebar = (wide) => {
+    window.mountPage = () => {
       const h = React.createElement;
-      const { opts, component } = entries.get('sidebar.footer.action/dsh-social-hub');
+      const { opts, component } = entries.get('main/dsh-social-hub');
       function Child({ name, owner, dispatch }) {
         const [, rerender] = React.useReducer(x => x + 1, 0);
         React.useEffect(() => {
@@ -124,76 +125,71 @@ try {
       }
       const renderSlot = (name, owner, dispatch) => h(Child, { name, owner, dispatch });
       const t = (key) => dictionaries[opts.locale].zh[key];
-      (window.testRoot ??= ReactDOM.createRoot(document.getElementById('root'))).render(h(component, { wide, t, renderSlot }));
+      (window.testRoot ??= ReactDOM.createRoot(document.getElementById('root'))).render(h(component, { t, renderSlot }));
     };
+    window.panelEntry = () => {
+      const { opts } = entries.get('sidebar.panellist/dsh-social-hub');
+      return { id: opts.id, order: opts.order, label: opts.label() };
+    };
+    window.footerRows = () => [...entries.keys()].filter(key => key.startsWith('sidebar.footer.action/'));
   ` })
   for (const path of ['media/dsh-bili-scroll/client.js', 'plugins/surfcore/lib/client.js', 'media/modlens-bundle/dsh/client.js']) {
     await page.addScriptTag({ content: source(path) })
   }
-  await page.evaluate(() => window.mountSidebar(true))
-  const launcher = page.getByRole('button', { name: 'dsh-QBAI 设置' })
-  const dialog = page.getByRole('dialog', { name: 'dsh-QBAI 设置' })
-  await launcher.click()
-  await dialog.getByRole('button', { name: 'QQ', exact: true }).click()
-  const qqStart = dialog.locator('.qbw-card').filter({ has: page.getByRole('heading', { name: 'QQ 启动', exact: true }) }).getByRole('checkbox')
+  await page.evaluate(() => window.mountPage())
+  assert.deepEqual(await page.evaluate(() => window.panelEntry()), { id: 'dsh-social-hub', order: 30, label: 'dsh-QBAI 设置' })
+  assert.deepEqual(await page.evaluate(() => window.footerRows()), [])
+  const view = page.locator('.qbw-page')
+  await view.getByRole('button', { name: 'QQ', exact: true }).click()
+  const qqStart = view.locator('.qbw-card').filter({ has: page.getByRole('heading', { name: 'QQ 启动', exact: true }) }).getByRole('checkbox')
   await qqStart.check()
-  await dialog.getByRole('button', { name: '仅保存（不重启）' }).click()
-  await dialog.getByText('已保存', { exact: true }).waitFor()
+  await view.getByRole('button', { name: '仅保存（不重启）' }).click()
+  await view.getByText('已保存', { exact: true }).waitFor()
   assert.equal(writes.at(-1).payload.unified.platforms.start.qq, true)
   assert.equal(writes.at(-1).payload.restartBridge, false)
   assert.deepEqual(writes.at(-1).payload.baseStamp, { qq: 'initial' })
 
-  await dialog.getByRole('button', { name: '概览', exact: true }).click()
-  const startCard = dialog.locator('.qbw-card').filter({ has: page.getByRole('heading', { name: '启动', exact: true }) })
+  await view.getByRole('button', { name: '概览', exact: true }).click()
+  const startCard = view.locator('.qbw-card').filter({ has: page.getByRole('heading', { name: '启动', exact: true }) })
   await startCard.getByRole('button', { name: '加载 QQ 账号', exact: true }).waitFor()
   await startCard.getByRole('button', { name: '加载 B 站账号', exact: true }).click()
-  await dialog.getByText(/fixture QR generation failed/).waitFor()
-  await dialog.getByRole('button', { name: '重新生成', exact: true }).click()
-  await dialog.getByRole('img', { name: 'B站登录二维码' }).waitFor()
-  await dialog.getByText(/Fixture Account/).waitFor()
-  await dialog.getByText('记忆已生成', { exact: true }).waitFor()
+  await view.getByText(/fixture QR generation failed/).waitFor()
+  await view.getByRole('button', { name: '重新生成', exact: true }).click()
+  await view.getByRole('img', { name: 'B站登录二维码' }).waitFor()
+  await view.getByText(/Fixture Account/).waitFor()
+  await view.getByText('记忆已生成', { exact: true }).waitFor()
   assert.deepEqual(writes.slice(-2).map(({ path }) => path), Array(2).fill('/dsh-surfcore/api/bili/qr/start'))
-  await dialog.getByRole('button', { name: '完成', exact: true }).click()
+  await view.getByRole('button', { name: '完成', exact: true }).click()
 
-  await dialog.getByRole('button', { name: '刷 B 站', exact: true }).click()
-  await dialog.getByRole('button', { name: '偏好', exact: true }).click()
-  const keywords = dialog.getByPlaceholder(/一行一个关键词/)
+  await view.getByRole('button', { name: '刷 B 站', exact: true }).click()
+  await view.getByRole('button', { name: '偏好', exact: true }).click()
+  const keywords = view.getByPlaceholder(/一行一个关键词/)
   await keywords.fill('fixture keywords')
-  const visionTab = dialog.getByRole('button', { name: '图片理解', exact: true })
+  const visionTab = view.getByRole('button', { name: '图片理解', exact: true })
   page.once('dialog', (prompt) => prompt.dismiss())
   await visionTab.click()
   assert.equal(await keywords.inputValue(), 'fixture keywords')
-  await dialog.getByRole('button', { name: '保存', exact: true }).click()
-  await dialog.getByText('关键词 / 排除词 / 人设：已保存').first().waitFor()
+  await view.getByRole('button', { name: '保存', exact: true }).click()
+  await view.getByText('关键词 / 排除词 / 人设：已保存').first().waitFor()
   assert.deepEqual(writes.at(-1).payload.keywords, ['fixture keywords'])
   await visionTab.click()
-  await dialog.getByText(/此模块未启用或未加载/).waitFor()
+  await view.getByText(/此模块未启用或未加载/).waitFor()
   await page.evaluate(() => window.mountVision())
-  const model = dialog.getByRole('textbox', { name: '模型', exact: true })
+  const model = view.getByRole('textbox', { name: '模型', exact: true })
   await model.fill('fixture model')
-  const save = dialog.getByRole('button', { name: '保存', exact: true })
+  const save = view.getByRole('button', { name: '保存', exact: true })
   await save.click()
-  const close = dialog.getByRole('button', { name: '关闭', exact: true })
-  await dialog.getByText('操作尚未结束，请等待完成。').waitFor()
-  assert.equal(await close.isDisabled(), true)
-  await page.keyboard.press('Escape')
-  assert.equal(await dialog.isVisible(), true)
+  await view.getByText('操作尚未结束，请等待完成。').waitFor()
+  assert.equal(await visionTab.isDisabled(), true)
   releaseVision()
-  await dialog.getByText(/fixture save failure/).waitFor()
+  await view.getByText(/fixture save failure/).waitFor()
   assert.equal(await model.inputValue(), 'fixture model')
   await save.click()
-  await dialog.getByText('已保存', { exact: true }).waitFor()
+  await view.getByText('已保存', { exact: true }).waitFor()
   assert.equal(writes.at(-1).path, '/modlens/config')
   assert.match(JSON.stringify(writes.at(-1).payload), /fixture model/)
-  await page.keyboard.press('Escape')
-  await dialog.waitFor({ state: 'hidden' })
-  await page.evaluate(() => window.mountSidebar(false))
-  await launcher.click()
-  await dialog.waitFor()
-  await close.click()
-  await dialog.waitFor({ state: 'hidden' })
   assert.deepEqual(errors, [])
-  console.log('Sidebar Chromium smoke: QQ, Bilibili, vision, unsaved changes, failure, busy guard and collapsed sidebar passed.')
+  console.log('Sidebar Chromium smoke: sidebar row, panel tabs, QQ, Bilibili, vision, unsaved changes, failure and busy guard passed.')
 } finally {
   await browser.close()
 }
